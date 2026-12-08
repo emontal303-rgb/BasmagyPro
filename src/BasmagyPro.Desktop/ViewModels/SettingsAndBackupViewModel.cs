@@ -129,7 +129,7 @@ public class SettingsAndBackupViewModel : ViewModelBase
     public ICommand FactoryResetCommand { get; }
     public string CurrentAppVersion => $"الإصدار {GitHubUpdateService.GetCurrentVersionString()}";
 
-    private string _updateStatusText = "جاهز للتحقق من التحديثات عبر GitHub";
+    private string _updateStatusText = "جاهز للتحقق من التحديثات";
     public string UpdateStatusText { get => _updateStatusText; set => SetProperty(ref _updateStatusText, value); }
 
     private bool _isCheckingUpdate;
@@ -286,7 +286,7 @@ public class SettingsAndBackupViewModel : ViewModelBase
     private async Task CheckForUpdatesAsync()
     {
         IsCheckingUpdate = true;
-        UpdateStatusText = "جارٍ التحقق من وجود تحديثات على GitHub...";
+        UpdateStatusText = "جارٍ التحقق من وجود تحديثات...";
         CommandManager.InvalidateRequerySuggested();
 
         try
@@ -297,12 +297,11 @@ public class SettingsAndBackupViewModel : ViewModelBase
 
             if (result.IsUpdateAvailable)
             {
-                if (AppDialog.Confirm(
-                    $"يتوفر تحديث جديد للبرنامج!\n\nالإصدار الحالي: {result.CurrentVersion}\nالإصدار الجديد: v{result.LatestVersion}\n\nهل تريد تحميل التحديث وتثبيته الآن؟",
-                    "تحديث جديد متاح"))
+                var dlg = new Views.UpdateAvailableDialog(result, _updateService)
                 {
-                    await InstallUpdateAsync();
-                }
+                    Owner = System.Windows.Application.Current.MainWindow
+                };
+                dlg.ShowDialog();
             }
             else if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
             {
@@ -335,7 +334,7 @@ public class SettingsAndBackupViewModel : ViewModelBase
             if (launched)
                 System.Windows.Application.Current.Shutdown();
             else
-                UpdateStatusText = "تم فتح صفحة التحميل على GitHub في المتصفح.";
+                UpdateStatusText = "تم فتح صفحة التحميل في المتصفح.";
         }
         catch (Exception ex)
         {

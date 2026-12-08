@@ -1,4 +1,5 @@
 using System.IO;
+using System.Management;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -52,23 +53,73 @@ public class LicenseService
         "BasmagyPro",
         "license.dat");
 
+    private static string? _cachedHardwareId;
+
     public static string GetHardwareId()
     {
-        string machineGuid = string.Empty;
-        string productId = string.Empty;
+        if (!string.IsNullOrEmpty(_cachedHardwareId))
+            return _cachedHardwareId;
 
-        try
+        // الاعتماد على مكونات العتاد الفيزيائي الثابتة حتى لا يتغير الكود بعد فرمتة الويندوز
+        string biosUuid = CleanHardwareValue(QueryWmiProperty("Win32_ComputerSystemProduct", "UUID"));
+        string boardSerial = CleanHardwareValue(QueryWmiProperty("Win32_BaseBoard", "SerialNumber"));
+        string cpuId = CleanHardwareValue(QueryWmiProperty("Win32_Processor", "ProcessorId"));
+
+        string raw;
+        if (!string.IsNullOrEmpty(biosUuid) || !string.IsNullOrEmpty(boardSerial) || !string.IsNullOrEmpty(cpuId))
         {
-            using var hklm64 = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
-            machineGuid = hklm64.OpenSubKey(@"SOFTWARE\Microsoft\Cryptography")?.GetValue("MachineGuid")?.ToString() ?? "";
-            productId = hklm64.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion")?.GetValue("ProductId")?.ToString() ?? "";
+            raw = $"{biosUuid}|{boardSerial}|{cpuId}|{Environment.ProcessorCount}|BasmagyPro-HW";
         }
-        catch { }
+        else
+        {
+            // احتياطي نادر فقط إذا لم يُرجع العتاد أي معرّف (مثلاً بعض البيئات الافتراضية المقيدة)
+            string machineGuid = string.Empty;
+            try
+            {
+                using var hklm64 = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+                machineGuid = hklm64.OpenSubKey(@"SOFTWARE\Microsoft\Cryptography")?.GetValue("MachineGuid")?.ToString() ?? "";
+            }
+            catch { }
+            raw = $"{machineGuid}|{Environment.ProcessorCount}|BasmagyPro-HW";
+        }
 
-        string raw = $"{machineGuid}|{productId}|{Environment.ProcessorCount}|BasmagyPro";
         byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(raw));
         string hex = Convert.ToHexString(hash);
-        return $"BP-{hex[..4]}-{hex[4..8]}-{hex[8..12]}";
+        _cachedHardwareId = $"BP-{hex[..4]}-{hex[4..8]}-{hex[8..12]}";
+        return _cachedHardwareId;
+    }
+
+    private static string QueryWmiProperty(string wmiClass, string propertyName)
+    {
+        try
+        {
+            var options = new System.Management.EnumerationOptions { Timeout = TimeSpan.FromSeconds(2), ReturnImmediately = true };
+            using var searcher = new ManagementObjectSearcher(
+                new ManagementScope("root\\CIMV2"),
+                new ObjectQuery($"SELECT {propertyName} FROM {wmiClass}"),
+                options);
+            foreach (var obj in searcher.Get())
+            {
+                var val = obj[propertyName]?.ToString()?.Trim();
+                if (!string.IsNullOrWhiteSpace(val))
+                    return val;
+            }
+        }
+        catch { }
+        return string.Empty;
+    }
+
+    private static string CleanHardwareValue(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return string.Empty;
+        string v = value.Trim();
+        if (v.Equals("None", StringComparison.OrdinalIgnoreCase) ||
+            v.Equals("Default string", StringComparison.OrdinalIgnoreCase) ||
+            v.StartsWith("To be filled", StringComparison.OrdinalIgnoreCase) ||
+            v.Equals("00000000-0000-0000-0000-000000000000", StringComparison.OrdinalIgnoreCase) ||
+            v.Equals("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF", StringComparison.OrdinalIgnoreCase))
+            return string.Empty;
+        return v.ToUpperInvariant();
     }
 
     public LicenseStatusInfo GetLicenseStatus()

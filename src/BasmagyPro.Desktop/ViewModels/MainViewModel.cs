@@ -161,27 +161,16 @@ public class MainViewModel : ViewModelBase
             if (!result.IsUpdateAvailable)
                 return;
 
-            await System.Windows.Application.Current.Dispatcher.InvokeAsync(async () =>
+            await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
             {
                 _settingsVm.ApplyUpdateCheckResult(result);
-                StatusMessage = $"يتوفر تحديث جديد: v{result.LatestVersion}";
+                StatusMessage = $"يتوفر تحديث جديد للبرنامج: v{result.LatestVersion}";
 
-                if (AppDialog.Confirm(
-                    $"يتوفر تحديث جديد للبرنامج على GitHub!\n\nالإصدار الحالي: {result.CurrentVersion}\nالإصدار الجديد: v{result.LatestVersion}\n\nهل تريد تحميل التحديث وتثبيته الآن؟",
-                    "تحديث جديد متاح"))
+                var dlg = new UpdateAvailableDialog(result, _updateService)
                 {
-                    try
-                    {
-                        StatusMessage = $"جارٍ تحميل التحديث v{result.LatestVersion}...";
-                        bool launched = await _updateService.DownloadAndInstallAsync(result);
-                        if (launched)
-                            System.Windows.Application.Current.Shutdown();
-                    }
-                    catch (Exception ex)
-                    {
-                        AppDialog.ShowError($"تعذر تحميل التحديث:\n{ex.Message}", "خطأ في التحديث");
-                    }
-                }
+                    Owner = System.Windows.Application.Current.MainWindow
+                };
+                dlg.ShowDialog();
             });
         }
         catch { }

@@ -24,3 +24,6 @@ Release/
 *.log
 Thumbs.db
 .DS_Store
+
+# Private local license portal (never push to GitHub)
+portal/

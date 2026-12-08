@@ -52,8 +52,8 @@ public class GitHubUpdateService
                 {
                     CurrentVersion = currentStr,
                     ErrorMessage = response.StatusCode == System.Net.HttpStatusCode.NotFound
-                        ? "لا توجد إصدارات منشورة على GitHub بعد."
-                        : $"تعذر الاتصال بـ GitHub (رمز {(int)response.StatusCode})."
+                        ? "لا توجد تحديثات منشورة بعد."
+                        : $"تعذر الاتصال بخادم التحديثات (رمز {(int)response.StatusCode})."
                 };
             }
 
