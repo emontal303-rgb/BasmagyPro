@@ -13,6 +13,7 @@ public class UpdateCheckResult
     public string LatestVersion { get; set; } = string.Empty;
     public string? DownloadUrl { get; set; }
     public string? AssetFileName { get; set; }
+    public long? AssetSizeBytes { get; set; }
     public string? ReleasePageUrl { get; set; }
     public string? ReleaseNotes { get; set; }
     public string? ErrorMessage { get; set; }
@@ -70,6 +71,7 @@ public class GitHubUpdateService
 
             string? downloadUrl = null;
             string? assetName = null;
+            long? assetSize = null;
 
             if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
             {
@@ -77,6 +79,7 @@ public class GitHubUpdateService
                 {
                     var name = asset.TryGetProperty("name", out var n) ? n.GetString() : null;
                     var dl = asset.TryGetProperty("browser_download_url", out var u) ? u.GetString() : null;
+                    long? sz = asset.TryGetProperty("size", out var s) && s.TryGetInt64(out var sv) ? sv : null;
                     if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(dl))
                         continue;
 
@@ -84,12 +87,14 @@ public class GitHubUpdateService
                     {
                         downloadUrl = dl;
                         assetName = name;
+                        assetSize = sz;
                         break;
                     }
                     if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && downloadUrl == null)
                     {
                         downloadUrl = dl;
                         assetName = name;
+                        assetSize = sz;
                     }
                 }
             }
@@ -102,6 +107,7 @@ public class GitHubUpdateService
                 LatestVersion = latestStr,
                 DownloadUrl = downloadUrl,
                 AssetFileName = assetName,
+                AssetSizeBytes = assetSize,
                 ReleasePageUrl = htmlUrl,
                 ReleaseNotes = body
             };
@@ -137,12 +143,13 @@ public class GitHubUpdateService
         using (var response = await Http.GetAsync(update.DownloadUrl, HttpCompletionOption.ResponseHeadersRead))
         {
             response.EnsureSuccessStatusCode();
-            long? totalBytes = response.Content.Headers.ContentLength;
+            long? totalBytes = response.Content.Headers.ContentLength ?? update.AssetSizeBytes;
             await using var contentStream = await response.Content.ReadAsStreamAsync();
             await using var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true);
 
             var buffer = new byte[81920];
             long totalRead = 0;
+            long lastReportedBytes = 0;
             int read;
             int lastPercent = -1;
 
@@ -154,13 +161,15 @@ public class GitHubUpdateService
                 int pct = totalBytes.HasValue && totalBytes.Value > 0
                     ? (int)Math.Clamp(totalRead * 100 / totalBytes.Value, 0, 100)
                     : 0;
-                if (pct != lastPercent || read < buffer.Length)
+                if (pct != lastPercent || totalRead - lastReportedBytes >= 262144 || read < buffer.Length)
                 {
                     lastPercent = pct;
+                    lastReportedBytes = totalRead;
                     progress?.Report((pct, totalRead, totalBytes));
                 }
             }
 
+            progress?.Report((totalBytes.HasValue ? 100 : 0, totalRead, totalBytes));
             await fs.FlushAsync();
         }
 

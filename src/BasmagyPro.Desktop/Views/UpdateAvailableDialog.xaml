@@ -61,16 +61,6 @@
                     </Border>
                 </Grid>
 
-                <!-- ملاحظات الإصدار (إن وجدت) -->
-                <Border x:Name="NotesBorder" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,0,14" Visibility="Collapsed">
-                    <StackPanel>
-                        <TextBlock Text="ما الجديد في هذا التحديث:" FontSize="12" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}" Margin="0,0,0,4"/>
-                        <ScrollViewer MaxHeight="100" VerticalScrollBarVisibility="Auto">
-                            <TextBlock x:Name="NotesText" FontSize="12" Foreground="#475569" TextWrapping="Wrap"/>
-                        </ScrollViewer>
-                    </StackPanel>
-                </Border>
-
                 <!-- شريط التقدم أثناء التحميل -->
                 <Border x:Name="DownloadProgressPanel" Visibility="Collapsed" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,0,14">
                     <StackPanel>
@@ -89,12 +79,9 @@
                             </ProgressBar.Foreground>
                             <ProgressBar.Template>
                                 <ControlTemplate TargetType="ProgressBar">
-                                    <Grid x:Name="TemplateRoot">
-                                        <Border Background="{TemplateBinding Background}" CornerRadius="5"/>
-                                        <Border x:Name="PART_Track" CornerRadius="5"/>
-                                        <Decorator x:Name="PART_Indicator" HorizontalAlignment="Left">
-                                            <Border Background="{TemplateBinding Foreground}" CornerRadius="5"/>
-                                        </Decorator>
+                                    <Grid x:Name="TemplateRoot" SnapsToDevicePixels="True">
+                                        <Border x:Name="PART_Track" Background="{TemplateBinding Background}" CornerRadius="5"/>
+                                        <Border x:Name="PART_Indicator" HorizontalAlignment="Left" Background="{TemplateBinding Foreground}" CornerRadius="5"/>
                                     </Grid>
                                 </ControlTemplate>
                             </ProgressBar.Template>
@@ -107,7 +94,7 @@
                 <!-- أزرار الإجراء -->
                 <DockPanel>
                     <Button x:Name="LaterBtn" Content="لاحقاً" Click="Later_Click" Style="{StaticResource SecondaryButtonStyle}"
-                            DockPanel.Dock="Right" Padding="18,8"/>
+                            DockPanel.Dock="Right" Padding="18,8" Margin="10,0,0,0"/>
                     <Button x:Name="InstallBtn" Click="Install_Click" Style="{StaticResource SuccessButtonStyle}"
                             DockPanel.Dock="Left" Padding="20,8">
                         <StackPanel Orientation="Horizontal">

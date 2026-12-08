@@ -16,12 +16,6 @@ public partial class UpdateAvailableDialog : Window
 
         CurrentVersionText.Text = update.CurrentVersion;
         LatestVersionText.Text = $"v{update.LatestVersion}";
-
-        if (!string.IsNullOrWhiteSpace(update.ReleaseNotes))
-        {
-            NotesText.Text = update.ReleaseNotes.Trim();
-            NotesBorder.Visibility = Visibility.Visible;
-        }
     }
 
     private async void Install_Click(object sender, RoutedEventArgs e)
@@ -46,8 +40,10 @@ public partial class UpdateAvailableDialog : Window
                 }
                 else
                 {
-                    DownloadProgressBar.IsIndeterminate = true;
+                    DownloadProgressBar.IsIndeterminate = false;
+                    DownloadProgressBar.Value = 50;
                     double dlMb = p.DownloadedBytes / (1024.0 * 1024.0);
+                    DownloadPercentText.Text = $"{dlMb:N1} MB";
                     DownloadStatusText.Text = $"جارٍ تحميل التحديث ({dlMb:N1} MB)...";
                 }
             });
