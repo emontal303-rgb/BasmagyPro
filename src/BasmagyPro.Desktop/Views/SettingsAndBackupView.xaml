@@ -151,35 +151,31 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- بطاقة ترخيص وتفعيل البرنامج (تصميم مميز) -->
-                        <Border CornerRadius="14" Padding="22" BorderBrush="#334155" BorderThickness="1">
-                            <Border.Background>
-                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                    <GradientStop Color="#0F172A" Offset="0"/>
-                                    <GradientStop Color="#1E293B" Offset="1"/>
-                                </LinearGradientBrush>
-                            </Border.Background>
-                            <Border.Effect>
-                                <DropShadowEffect BlurRadius="14" ShadowDepth="2" Direction="270" Opacity="0.16" Color="#0F172A"/>
-                            </Border.Effect>
+                        <!-- بطاقة ترخيص وتفعيل البرنامج (متناسقة مع مظهر الصفحة) -->
+                        <Border Style="{StaticResource CardBorderStyle}" Padding="22">
                             <StackPanel>
                                 <DockPanel Margin="0,0,0,14">
-                                    <Border DockPanel.Dock="Left" Background="#1E3A8A" BorderBrush="#3B82F6" BorderThickness="1" CornerRadius="10" Width="40" Height="40" Margin="0,0,12,0">
-                                        <TextBlock Text="&#xE8D7;" FontFamily="Segoe MDL2 Assets" FontSize="17" Foreground="#93C5FD" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    <Border DockPanel.Dock="Left" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="10" Width="42" Height="42" Margin="0,0,12,0">
+                                        <TextBlock Text="&#xE8D7;" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="{StaticResource AccentBlue}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Border>
                                     <StackPanel VerticalAlignment="Center">
-                                        <TextBlock Text="ترخيص وتفعيل البرنامج" FontSize="15.5" FontWeight="Bold" Foreground="White"/>
-                                        <Border Background="#064E3B" BorderBrush="#10B981" BorderThickness="1" CornerRadius="6" Padding="8,3" Margin="0,5,0,0" HorizontalAlignment="Left">
-                                            <TextBlock Text="{Binding LicenseStatusText}" FontSize="11.5" FontWeight="SemiBold" Foreground="#A7F3D0" TextWrapping="Wrap"/>
+                                        <TextBlock Text="ترخيص وتفعيل البرنامج" FontSize="15.5" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}"/>
+                                        <Border Background="#ECFDF5" BorderBrush="#A7F3D0" BorderThickness="1" CornerRadius="6" Padding="8,3" Margin="0,5,0,0" HorizontalAlignment="Left">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="&#xE73E;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="#059669" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                                <TextBlock Text="{Binding LicenseStatusText}" FontSize="11.5" FontWeight="SemiBold" Foreground="#047857" TextWrapping="Wrap"/>
+                                            </StackPanel>
                                         </Border>
                                     </StackPanel>
                                 </DockPanel>
 
-                                <TextBlock Text="كود الجهاز الفريد (Hardware ID)" FontSize="11.5" Foreground="#94A3B8" Margin="0,0,0,6"/>
-                                <Border Background="#0B1220" BorderBrush="#334155" BorderThickness="1" CornerRadius="9" Padding="8,6" Margin="0,0,0,14">
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                    <TextBlock Text="&#xE7F4;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <TextBlock Text="كود الجهاز الفريد (Hardware ID)" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextMuted}"/>
+                                </StackPanel>
+                                <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="9" Padding="8,6" Margin="0,0,0,14">
                                     <DockPanel>
-                                        <Button Command="{Binding CopyHardwareIdCommand}" DockPanel.Dock="Right" Padding="12,5" Margin="8,0,0,0"
-                                                Background="#1E293B" Foreground="#E2E8F0" BorderBrush="#475569" BorderThickness="1" Cursor="Hand">
+                                        <Button Command="{Binding CopyHardwareIdCommand}" Style="{StaticResource SecondaryButtonStyle}" DockPanel.Dock="Right" Padding="12,5" Margin="8,0,0,0">
                                             <StackPanel Orientation="Horizontal">
                                                 <TextBlock Text="&#xE8C8;" FontFamily="Segoe MDL2 Assets" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,5,0"/>
                                                 <TextBlock Text="نسخ" FontSize="12" VerticalAlignment="Center"/>
@@ -187,7 +183,7 @@
                                         </Button>
                                         <TextBox Text="{Binding HardwareId, Mode=OneWay}" IsReadOnly="True"
                                                  Background="Transparent" BorderThickness="0"
-                                                 FontWeight="Bold" FontSize="14.5" Foreground="#38BDF8"
+                                                 FontWeight="Bold" FontSize="14.5" Foreground="{StaticResource AccentBlue}"
                                                  VerticalAlignment="Center" HorizontalContentAlignment="Center"/>
                                     </DockPanel>
                                 </Border>

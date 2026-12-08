@@ -33,9 +33,30 @@ public partial class UpdateAvailableDialog : Window
 
         try
         {
-            bool launched = await _updateService.DownloadAndInstallAsync(_update);
+            var progress = new Progress<(int Percent, long DownloadedBytes, long? TotalBytes)>(p =>
+            {
+                if (p.TotalBytes.HasValue && p.TotalBytes.Value > 0)
+                {
+                    DownloadProgressBar.IsIndeterminate = false;
+                    DownloadProgressBar.Value = p.Percent;
+                    DownloadPercentText.Text = $"{p.Percent}%";
+                    double dlMb = p.DownloadedBytes / (1024.0 * 1024.0);
+                    double totMb = p.TotalBytes.Value / (1024.0 * 1024.0);
+                    DownloadStatusText.Text = $"جارٍ تحميل التحديث ({dlMb:N1} / {totMb:N1} MB)...";
+                }
+                else
+                {
+                    DownloadProgressBar.IsIndeterminate = true;
+                    double dlMb = p.DownloadedBytes / (1024.0 * 1024.0);
+                    DownloadStatusText.Text = $"جارٍ تحميل التحديث ({dlMb:N1} MB)...";
+                }
+            });
+
+            bool launched = await _updateService.DownloadAndInstallAsync(_update, progress);
             if (launched)
             {
+                DownloadStatusText.Text = "تم التحميل! جارٍ فتح معالج التثبيت...";
+                await Task.Delay(350);
                 System.Windows.Application.Current.Shutdown();
                 return;
             }

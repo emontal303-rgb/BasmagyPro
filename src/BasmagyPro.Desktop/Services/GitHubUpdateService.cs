@@ -116,7 +116,9 @@ public class GitHubUpdateService
         }
     }
 
-    public async Task<bool> DownloadAndInstallAsync(UpdateCheckResult update)
+    public async Task<bool> DownloadAndInstallAsync(
+        UpdateCheckResult update,
+        IProgress<(int Percent, long DownloadedBytes, long? TotalBytes)>? progress = null)
     {
         if (string.IsNullOrWhiteSpace(update.DownloadUrl))
         {
@@ -128,13 +130,38 @@ public class GitHubUpdateService
         string fileName = string.IsNullOrWhiteSpace(update.AssetFileName)
             ? "BasmagyPro_Setup.exe"
             : update.AssetFileName;
-        string tempPath = Path.Combine(Path.GetTempPath(), $"BasmagyPro_Update_{update.LatestVersion}_{fileName}");
+        string uniqueDir = Path.Combine(Path.GetTempPath(), "BasmagyProUpdates", $"{update.LatestVersion}_{DateTime.Now:yyyyMMddHHmmss}_{Guid.NewGuid():N}"[..32]);
+        Directory.CreateDirectory(uniqueDir);
+        string tempPath = Path.Combine(uniqueDir, fileName);
 
         using (var response = await Http.GetAsync(update.DownloadUrl, HttpCompletionOption.ResponseHeadersRead))
         {
             response.EnsureSuccessStatusCode();
-            await using var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None);
-            await response.Content.CopyToAsync(fs);
+            long? totalBytes = response.Content.Headers.ContentLength;
+            await using var contentStream = await response.Content.ReadAsStreamAsync();
+            await using var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true);
+
+            var buffer = new byte[81920];
+            long totalRead = 0;
+            int read;
+            int lastPercent = -1;
+
+            while ((read = await contentStream.ReadAsync(buffer)) > 0)
+            {
+                await fs.WriteAsync(buffer.AsMemory(0, read));
+                totalRead += read;
+
+                int pct = totalBytes.HasValue && totalBytes.Value > 0
+                    ? (int)Math.Clamp(totalRead * 100 / totalBytes.Value, 0, 100)
+                    : 0;
+                if (pct != lastPercent || read < buffer.Length)
+                {
+                    lastPercent = pct;
+                    progress?.Report((pct, totalRead, totalBytes));
+                }
+            }
+
+            await fs.FlushAsync();
         }
 
         Process.Start(new ProcessStartInfo(tempPath) { UseShellExecute = true });
