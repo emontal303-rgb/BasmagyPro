@@ -29,6 +29,19 @@ public partial class LicenseActivationDialog : Window
         catch { }
     }
 
+    private void PasteKey_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (Clipboard.ContainsText())
+            {
+                LicenseKeyBox.Text = Clipboard.GetText().Trim();
+                ErrorText.Visibility = Visibility.Collapsed;
+            }
+        }
+        catch { }
+    }
+
     private void Activate_Click(object sender, RoutedEventArgs e)
     {
         if (_licenseService.TryActivate(LicenseKeyBox.Text, out var msg))

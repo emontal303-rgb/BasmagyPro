@@ -30,14 +30,18 @@
                 </StackPanel>
             </Border>
 
-            <TextBlock Text="مفتاح الترخيص (License Key)" Style="{StaticResource FieldLabelStyle}"/>
+            <DockPanel Margin="0,0,0,5">
+                <Button Content="لصق المفتاح" Click="PasteKey_Click" Style="{StaticResource SecondaryButtonStyle}"
+                        DockPanel.Dock="Left" Padding="12,4" FontSize="11.5" MinHeight="28"/>
+                <TextBlock Text="مفتاح الترخيص (License Key)" Style="{StaticResource FieldLabelStyle}" VerticalAlignment="Center" Margin="0"/>
+            </DockPanel>
             <TextBox x:Name="LicenseKeyBox" Style="{StaticResource InputBoxStyle}" Height="68"
                      TextWrapping="Wrap" AcceptsReturn="False" VerticalContentAlignment="Top" Padding="10,8" Margin="0,0,0,10"/>
 
             <TextBlock x:Name="ErrorText" Foreground="#DC2626" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,12" Visibility="Collapsed"/>
 
             <DockPanel>
-                <Button Content="خروج" Click="Cancel_Click" Style="{StaticResource SecondaryButtonStyle}" DockPanel.Dock="Right" Padding="16,8"/>
+                <Button Content="خروج" Click="Cancel_Click" Style="{StaticResource SecondaryButtonStyle}" DockPanel.Dock="Right" Padding="16,8" Margin="10,0,0,0"/>
                 <Button Content="تفعيل البرنامج الآن" Click="Activate_Click" Style="{StaticResource SuccessButtonStyle}" DockPanel.Dock="Left" Padding="20,8"/>
             </DockPanel>
         </StackPanel>
