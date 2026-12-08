@@ -25,7 +25,7 @@ public class UpdateCheckResult
 
 public class GitHubUpdateService
 {
-    private const string RepoUrl = "https://github.com/emontal303-rgb/BasmagyPro";
+    private const string LatestDownloadBaseUrl = "https://github.com/emontal303-rgb/BasmagyPro/releases/latest/download";
     private const string LatestReleaseApiUrl = "https://api.github.com/repos/emontal303-rgb/BasmagyPro/releases/latest";
 
     private static readonly HttpClient Http = CreateHttpClient();
@@ -40,7 +40,7 @@ public class GitHubUpdateService
 
     private static UpdateManager CreateVelopackManager()
     {
-        return new UpdateManager(new GithubSource(RepoUrl, null, false));
+        return new UpdateManager(new SimpleWebSource(LatestDownloadBaseUrl));
     }
 
     public static string GetCurrentVersionString()
@@ -54,11 +54,11 @@ public class GitHubUpdateService
         string currentStr = GetCurrentVersionString();
         var currentVer = ParseVersion(currentStr) ?? new Version(1, 0, 0);
 
-        // 1) المسار الأساسي: التحديثات التفاضلية عبر Velopack (يحمّل الفرق فقط)
-        try
+        // 1) المسار الأساسي: التحديثات التفاضلية عبر Velopack (يحمّل الفرق فقط بدون حدود API)
+        var mgr = CreateVelopackManager();
+        if (mgr.IsInstalled)
         {
-            var mgr = CreateVelopackManager();
-            if (mgr.IsInstalled)
+            try
             {
                 var vpInfo = await mgr.CheckForUpdatesAsync();
                 if (vpInfo != null)
@@ -85,10 +85,14 @@ public class GitHubUpdateService
                     LatestVersion = currentStr
                 };
             }
-        }
-        catch
-        {
-            // في حال عدم توفر releases.win.json بعد أو تشغيل نسخة غير مثبتة، ننتقل للاحتياطي
+            catch (Exception ex)
+            {
+                return new UpdateCheckResult
+                {
+                    CurrentVersion = currentStr,
+                    ErrorMessage = $"تعذر التحقق من التحديثات التفاضلية: {ex.Message}"
+                };
+            }
         }
 
         // 2) المسار الاحتياطي للنسخ المحمولة أو المثبتة بالطريقة القديمة
