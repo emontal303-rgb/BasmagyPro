@@ -1,0 +1,175 @@
+<UserControl x:Class="BasmagyPro.Desktop.Views.EmployeesView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- العنوان والأزرار -->
+        <DockPanel Grid.Row="0" Margin="0,0,0,12">
+            <TextBlock Text="إدارة الموظفين" FontSize="22" FontWeight="Bold" Foreground="{StaticResource TextDark}" DockPanel.Dock="Left"/>
+            <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right">
+                <Button Content="+ موظف جديد" Command="{Binding NewEmployeeCommand}" Style="{StaticResource PrimaryButtonStyle}" Margin="0,0,8,0"/>
+                <Button Content="تحديث" Command="{Binding RefreshCommand}" Style="{StaticResource SecondaryButtonStyle}"/>
+            </StackPanel>
+        </DockPanel>
+
+        <!-- شريط اكتشاف الأكواد غير المسجلة -->
+        <Border Grid.Row="1" Background="#FFF7ED" BorderBrush="#FDBA74" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,12"
+                Visibility="{Binding HasUnregisteredCodes, Converter={StaticResource BoolToVisibilityConverter}}">
+            <StackPanel>
+                <DockPanel Margin="0,0,0,8">
+                    <Button Content="تعريف الكل دفعة واحدة" Command="{Binding QuickRegisterAllCommand}" Style="{StaticResource SuccessButtonStyle}" DockPanel.Dock="Right" MinHeight="32" Padding="12,4"/>
+                    <TextBlock Text="تم اكتشاف أكواد بصمة غير مسجلة في قاعدة البيانات (اضغط للتعريف الفوري):"
+                               Foreground="#C2410C" FontWeight="Bold" FontSize="13" VerticalAlignment="Center"/>
+                </DockPanel>
+                <ItemsControl ItemsSource="{Binding UnregisteredCodes}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Command="{Binding DataContext.QuickRegisterCodeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                    CommandParameter="{Binding}"
+                                    Style="{StaticResource WarningButtonStyle}" Margin="0,0,8,6" MinHeight="32" Padding="12,4">
+                                <TextBlock Text="{Binding StringFormat='تعريف كود #{0}'}"/>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+
+        <!-- الجدول ونموذج التعديل -->
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="430"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- جدول الموظفين -->
+            <Border Grid.Column="0" Style="{StaticResource CardBorderStyle}" Padding="16" Margin="0,0,16,0">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- مربع البحث بالعدسة أعلى الجدول -->
+                    <Border Grid.Row="0" Background="#F8FAFC" BorderBrush="{StaticResource BorderGray}" BorderThickness="1" CornerRadius="8" Height="38" Margin="0,0,0,12">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="36"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="{StaticResource TextMuted}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <TextBox Grid.Column="1" x:Name="EmpSearchBox" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                                     BorderThickness="0" Background="Transparent" FontSize="13" VerticalContentAlignment="Center" Padding="4,0"/>
+                            <TextBlock Grid.Column="1" Text="ابحث باسم الموظف أو الكود أو القسم..." Foreground="#94A3B8" FontSize="12.5"
+                                       VerticalAlignment="Center" Margin="6,0,0,0" IsHitTestVisible="False">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Text, ElementName=EmpSearchBox}" Value="">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+                    </Border>
+
+                    <DataGrid Grid.Row="1" ItemsSource="{Binding Employees}" SelectedItem="{Binding SelectedEmployee}"
+                              AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="الكود" Binding="{Binding DeviceUserId}" Width="0.7*"/>
+                            <DataGridTextColumn Header="الاسم الفعلي" Binding="{Binding ArabicName}" Width="1.6*"/>
+                            <DataGridTextColumn Header="الاسم بالجهاز" Binding="{Binding EnglishDeviceName}" Width="1.2*"/>
+                            <DataGridTextColumn Header="القسم" Binding="{Binding Department}" Width="1*"/>
+                            <DataGridTextColumn Header="الدورة" Binding="{Binding PayrollPolicy.SalaryPeriod, Converter={StaticResource ArabicEnumConverter}}" Width="0.85*"/>
+                            <DataGridTextColumn Header="الراتب" Binding="{Binding BaseSalary, StringFormat=N2}" Width="1*"/>
+                            <DataGridTextColumn Header="الحالة" Binding="{Binding IsActive, Converter={StaticResource ArabicEnumConverter}}" Width="0.7*"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+            </Border>
+
+            <!-- نموذج إضافة / تعديل -->
+            <Border Grid.Column="1" Style="{StaticResource CardBorderStyle}" Padding="20">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="4,0,8,0">
+                    <StackPanel Margin="4,0">
+                        <TextBlock Text="{Binding FormTitle}" FontSize="16" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}" Margin="0,0,0,4"/>
+                        <TextBlock Text="{Binding DeviceUserId, StringFormat='مرجع ملف البصمة: كود #{0} (موظف {0})'}"
+                                   FontSize="12" Foreground="{StaticResource AccentBlue}" FontWeight="SemiBold" Margin="0,0,0,10"/>
+
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="110"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                                <TextBlock Text="كود البصمة *" Style="{StaticResource FieldLabelStyle}"/>
+                                <TextBox Text="{Binding DeviceUserId}" Style="{StaticResource InputBoxStyle}"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1">
+                                <TextBlock Text="الاسم بالعربية *" Style="{StaticResource FieldLabelStyle}"/>
+                                <TextBox Text="{Binding ArabicName}" Style="{StaticResource InputBoxStyle}"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <TextBlock Text="الاسم بالإنجليزية (لجهاز البصمة)" Style="{StaticResource FieldLabelStyle}"/>
+                        <TextBox Text="{Binding EnglishDeviceName}" Style="{StaticResource InputBoxStyle}" Margin="0,0,0,8"/>
+
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                                <TextBlock Text="القسم" Style="{StaticResource FieldLabelStyle}"/>
+                                <TextBox Text="{Binding Department}" Style="{StaticResource InputBoxStyle}"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1">
+                                <TextBlock Text="المسمى الوظيفي" Style="{StaticResource FieldLabelStyle}"/>
+                                <TextBox Text="{Binding JobTitle}" Style="{StaticResource InputBoxStyle}"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <TextBlock Text="رقم الهاتف" Style="{StaticResource FieldLabelStyle}"/>
+                        <TextBox Text="{Binding Phone}" Style="{StaticResource InputBoxStyle}" Margin="0,0,0,8"/>
+
+                        <TextBlock Text="الوردية" Style="{StaticResource FieldLabelStyle}"/>
+                        <ComboBox ItemsSource="{Binding Shifts}" SelectedItem="{Binding SelectedShift}" DisplayMemberPath="Name"
+                                  Style="{StaticResource InputComboStyle}" Margin="0,0,0,8"/>
+
+                        <TextBlock Text="سياسة الخصم والرواتب" Style="{StaticResource FieldLabelStyle}"/>
+                        <ComboBox ItemsSource="{Binding Policies}" SelectedItem="{Binding SelectedPolicy}" DisplayMemberPath="Name"
+                                  Style="{StaticResource InputComboStyle}" Margin="0,0,0,8"/>
+
+                        <Separator Margin="0,6,0,10"/>
+                        <TextBlock Text="الراتب الأساسي" Style="{StaticResource FieldLabelStyle}"/>
+                        <TextBox Text="{Binding BaseSalary}" Style="{StaticResource InputBoxStyle}" Margin="0,0,0,4"/>
+                        <TextBlock Text="ملاحظة: دورة الراتب وأيام العمل وطريقة الاحتساب تُحدد من صفحة السياسات."
+                                   FontSize="11" Foreground="{StaticResource TextMuted}" Margin="0,0,0,8"/>
+
+                        <CheckBox Content="موظف نشط" IsChecked="{Binding IsActive}" Margin="0,4,0,12"/>
+
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="حفظ البيانات" Command="{Binding SaveEmployeeCommand}" Style="{StaticResource SuccessButtonStyle}" Margin="0,0,8,0"/>
+                            <Button Content="تفعيل / إيقاف" Command="{Binding ToggleActiveCommand}" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0"/>
+                            <Button Content="حذف" Command="{Binding DeleteEmployeeCommand}" Style="{StaticResource DangerButtonStyle}"/>
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

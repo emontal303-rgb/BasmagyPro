@@ -1,0 +1,120 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Windows.Data;
+using System.Windows.Input;
+using BasmagyPro.Desktop.Services;
+using BasmagyPro.Domain.Entities;
+using BasmagyPro.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace BasmagyPro.Desktop.ViewModels;
+
+public class DashboardViewModel : ViewModelBase
+{
+    private readonly BasmagyDbContext _db;
+
+    public int TotalEmployees => _db.Employees.Count(e => e.IsActive);
+    public int TotalPunches => _db.RawPunchLogs.Count();
+
+    public ObservableCollection<DailyAttendance> CurrentBatchAttendance { get; } = new();
+    public ICollectionView GroupedBatchAttendance { get; }
+
+    private DailyAttendance? _selectedAttendance;
+    public DailyAttendance? SelectedAttendance
+    {
+        get => _selectedAttendance;
+        set => SetProperty(ref _selectedAttendance, value);
+    }
+
+    private string _batchSummaryText = "اضغط على \"سحب الملف من الفلاشة\" لعرض أسماء الموظفين ومواعيد الحضور والانصراف.";
+    public string BatchSummaryText
+    {
+        get => _batchSummaryText;
+        set => SetProperty(ref _batchSummaryText, value);
+    }
+
+    private bool _isUsbReady;
+    public bool IsUsbReady
+    {
+        get => _isUsbReady;
+        set => SetProperty(ref _isUsbReady, value);
+    }
+
+    public ICommand ImportUsbCommand { get; }
+    public ICommand AutoImportUsbCommand { get; }
+    public ICommand ClearDashboardCommand { get; }
+    public ICommand ConfigureSelectedEmployeeCommand { get; }
+    public ICommand GoToEmployeesCommand { get; }
+    public ICommand GoToAttendanceCommand { get; }
+
+    public event Action? BatchUpdated;
+
+    public DashboardViewModel(
+        BasmagyDbContext db,
+        ICommand importUsbCommand,
+        ICommand autoImportUsbCommand,
+        ICommand goToEmployeesCommand,
+        ICommand goToAttendanceCommand,
+        Action<int> openEmployeeSettings)
+    {
+        _db = db;
+        ImportUsbCommand = importUsbCommand;
+        AutoImportUsbCommand = autoImportUsbCommand;
+        GoToEmployeesCommand = goToEmployeesCommand;
+        GoToAttendanceCommand = goToAttendanceCommand;
+        GroupedBatchAttendance = CollectionViewSource.GetDefaultView(CurrentBatchAttendance);
+        GroupedBatchAttendance.GroupDescriptions.Add(new PropertyGroupDescription(nameof(DailyAttendance.WorkDate)));
+        ClearDashboardCommand = new RelayCommand(_ => ConfirmAndClearView(), _ => CurrentBatchAttendance.Count > 0);
+        ConfigureSelectedEmployeeCommand = new RelayCommand(
+            _ =>
+            {
+                if (SelectedAttendance != null)
+                    openEmployeeSettings(SelectedAttendance.EmployeeId);
+            },
+            _ => SelectedAttendance != null);
+    }
+
+    public void RefreshCounts()
+    {
+        OnPropertyChanged(nameof(TotalEmployees));
+        OnPropertyChanged(nameof(TotalPunches));
+    }
+
+    public void ShowBatchAttendance(DateOnly fromDate, DateOnly toDate, IEnumerable<int> deviceUserIds)
+    {
+        var idSet = deviceUserIds.ToHashSet();
+        CurrentBatchAttendance.Clear();
+
+        var rows = _db.DailyAttendances
+            .Include(a => a.Employee)
+            .AsNoTracking()
+            .Where(a => a.WorkDate >= fromDate && a.WorkDate <= toDate && a.Employee != null && idSet.Contains(a.Employee.DeviceUserId))
+            .OrderBy(a => a.WorkDate)
+            .ThenBy(a => a.Employee!.DeviceUserId)
+            .ToList();
+
+        foreach (var r in rows)
+            CurrentBatchAttendance.Add(r);
+
+        GroupedBatchAttendance.Refresh();
+        BatchSummaryText = $"عرض نتائج الملف المسحوب ({fromDate:yyyy-MM-dd} إلى {toDate:yyyy-MM-dd}) — {rows.Count} سجل";
+        RefreshCounts();
+        BatchUpdated?.Invoke();
+    }
+
+    public void ConfirmAndClearView()
+    {
+        if (CurrentBatchAttendance.Count == 0) return;
+        if (!AppDialog.Confirm("هل أنت متأكد من تفريغ جدول لوحة التحكم؟\nستبقى جميع السجلات محفوظة في قاعدة البيانات ولن يتم حذفها.", "تأكيد تفريغ لوحة التحكم"))
+            return;
+        ClearView();
+    }
+
+    public void ClearView()
+    {
+        CurrentBatchAttendance.Clear();
+        SelectedAttendance = null;
+        BatchSummaryText = "تم تفريغ لوحة التحكم. السجلات محفوظة في قاعدة البيانات ويمكنك سحب ملف جديد.";
+        RefreshCounts();
+    }
+}

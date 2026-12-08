@@ -1,0 +1,413 @@
+using System.Collections.ObjectModel;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Input;
+using BasmagyPro.Desktop.Services;
+using BasmagyPro.Domain.Entities;
+using BasmagyPro.Domain.Enums;
+using BasmagyPro.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace BasmagyPro.Desktop.ViewModels;
+
+public class LateSlabItem : ViewModelBase
+{
+    private int _index = 1;
+    public int Index
+    {
+        get => _index;
+        set
+        {
+            if (SetProperty(ref _index, value))
+                OnPropertyChanged(nameof(DisplayTitle));
+        }
+    }
+
+    public string DisplayTitle => $"شريحة {Index}";
+
+    private int _maxMinutes = 30;
+    public int MaxMinutes { get => _maxMinutes; set => SetProperty(ref _maxMinutes, value); }
+
+    private double _penaltyDays = 0.25;
+    public double PenaltyDays { get => _penaltyDays; set => SetProperty(ref _penaltyDays, value); }
+}
+
+public class ShiftsAndPoliciesViewModel : ViewModelBase
+{
+    private readonly BasmagyDbContext _db;
+    private readonly AuthService _auth;
+    private readonly Action<string> _setStatus;
+
+    public ObservableCollection<Shift> Shifts { get; } = new();
+    public ObservableCollection<PayrollPolicy> Policies { get; } = new();
+    public ObservableCollection<LateSlabItem> LateSlabs { get; } = new();
+
+    public Array DaysOfWeek => Enum.GetValues(typeof(DayOfWeek));
+    public Array DeductionModes => Enum.GetValues(typeof(DeductionMode));
+    public Array SalaryPeriods => Enum.GetValues(typeof(SalaryPeriod));
+    public Array CalculationMethods => Enum.GetValues(typeof(SalaryCalculationMethod));
+
+    public bool IsAdmin => _auth.IsAdmin;
+
+    // --- Shift Form ---
+    private int? _editingShiftId;
+    public string ShiftFormTitle => _editingShiftId.HasValue ? "تعديل بيانات الوردية الحالية" : "إضافة وردية جديدة";
+    private Shift? _selectedShift;
+    public Shift? SelectedShift
+    {
+        get => _selectedShift;
+        set
+        {
+            if (SetProperty(ref _selectedShift, value) && value != null)
+                LoadShiftForm(value);
+        }
+    }
+
+    private string _shiftName = "وردية جديدة";
+    public string ShiftName { get => _shiftName; set => SetProperty(ref _shiftName, value); }
+
+    private string _startTimeText = "09:00";
+    public string StartTimeText { get => _startTimeText; set => SetProperty(ref _startTimeText, value); }
+
+    private string _endTimeText = "17:00";
+    public string EndTimeText { get => _endTimeText; set => SetProperty(ref _endTimeText, value); }
+
+    private string _cutoffTimeText = "06:00";
+    public string CutoffTimeText { get => _cutoffTimeText; set => SetProperty(ref _cutoffTimeText, value); }
+
+    private double _requiredDailyHours = 8.0;
+    public double RequiredDailyHours { get => _requiredDailyHours; set => SetProperty(ref _requiredDailyHours, value); }
+
+    private int _gracePeriodMinutes = 15;
+    public int GracePeriodMinutes { get => _gracePeriodMinutes; set => SetProperty(ref _gracePeriodMinutes, value); }
+
+    private DayOfWeek _weeklyOffDay = DayOfWeek.Friday;
+    public DayOfWeek WeeklyOffDay { get => _weeklyOffDay; set => SetProperty(ref _weeklyOffDay, value); }
+
+    // --- Policy Form ---
+    private int? _editingPolicyId;
+    public string PolicyFormTitle => _editingPolicyId.HasValue ? "تعديل بيانات السياسة الحالية" : "إضافة سياسة جديدة";
+    private PayrollPolicy? _selectedPolicy;
+    public PayrollPolicy? SelectedPolicy
+    {
+        get => _selectedPolicy;
+        set
+        {
+            if (SetProperty(ref _selectedPolicy, value) && value != null)
+                LoadPolicyForm(value);
+        }
+    }
+
+    private string _policyName = "لائحة جديدة";
+    public string PolicyName { get => _policyName; set => SetProperty(ref _policyName, value); }
+
+    private SalaryPeriod _policySalaryPeriod = SalaryPeriod.Monthly;
+    public SalaryPeriod PolicySalaryPeriod
+    {
+        get => _policySalaryPeriod;
+        set
+        {
+            if (SetProperty(ref _policySalaryPeriod, value))
+            {
+                if (value == SalaryPeriod.Weekly && WorkingDaysPerPeriod == 26)
+                    WorkingDaysPerPeriod = 6;
+                else if (value == SalaryPeriod.Monthly && WorkingDaysPerPeriod == 6)
+                    WorkingDaysPerPeriod = 26;
+            }
+        }
+    }
+
+    private int _workingDaysPerPeriod = 26;
+    public int WorkingDaysPerPeriod { get => _workingDaysPerPeriod; set => SetProperty(ref _workingDaysPerPeriod, value); }
+
+    private SalaryCalculationMethod _policyCalculationMethod = SalaryCalculationMethod.FixedWithDeductions;
+    public SalaryCalculationMethod PolicyCalculationMethod
+    {
+        get => _policyCalculationMethod;
+        set => SetProperty(ref _policyCalculationMethod, value);
+    }
+
+    private DeductionMode _lateDeductionMode = DeductionMode.PerActualMinute;
+    public DeductionMode LateDeductionMode { get => _lateDeductionMode; set => SetProperty(ref _lateDeductionMode, value); }
+
+    private double _overtimeMultiplier = 1.5;
+    public double OvertimeMultiplier { get => _overtimeMultiplier; set => SetProperty(ref _overtimeMultiplier, value); }
+
+    private int _overtimeMinThresholdMinutes = 30;
+    public int OvertimeMinThresholdMinutes { get => _overtimeMinThresholdMinutes; set => SetProperty(ref _overtimeMinThresholdMinutes, value); }
+
+    private double _missingPunchPenaltyDays = 0.5;
+    public double MissingPunchPenaltyDays { get => _missingPunchPenaltyDays; set => SetProperty(ref _missingPunchPenaltyDays, value); }
+
+    private double _absentPenaltyDays = 1.0;
+    public double AbsentPenaltyDays { get => _absentPenaltyDays; set => SetProperty(ref _absentPenaltyDays, value); }
+
+    private int _slab1MaxMinutes = 30;
+    public int Slab1MaxMinutes { get => _slab1MaxMinutes; set => SetProperty(ref _slab1MaxMinutes, value); }
+
+    private double _slab1PenaltyDays = 0.25;
+    public double Slab1PenaltyDays { get => _slab1PenaltyDays; set => SetProperty(ref _slab1PenaltyDays, value); }
+
+    private int _slab2MaxMinutes = 60;
+    public int Slab2MaxMinutes { get => _slab2MaxMinutes; set => SetProperty(ref _slab2MaxMinutes, value); }
+
+    private double _slab2PenaltyDays = 0.5;
+    public double Slab2PenaltyDays { get => _slab2PenaltyDays; set => SetProperty(ref _slab2PenaltyDays, value); }
+
+    public ICommand NewShiftCommand { get; }
+    public ICommand SaveShiftCommand { get; }
+    public ICommand NewPolicyCommand { get; }
+    public ICommand SavePolicyCommand { get; }
+    public ICommand AddSlabCommand { get; }
+    public ICommand RemoveSlabCommand { get; }
+
+    public ShiftsAndPoliciesViewModel(BasmagyDbContext db, AuthService auth, Action<string> setStatus)
+    {
+        _db = db;
+        _auth = auth;
+        _setStatus = setStatus;
+
+        _auth.AuthStateChanged += () => OnPropertyChanged(nameof(IsAdmin));
+
+        NewShiftCommand = new RelayCommand(_ => ResetShiftForm());
+        SaveShiftCommand = new RelayCommand(_ => SaveShift());
+        NewPolicyCommand = new RelayCommand(_ => ResetPolicyForm());
+        SavePolicyCommand = new RelayCommand(_ => SavePolicy());
+        AddSlabCommand = new RelayCommand(_ => AddSlab());
+        RemoveSlabCommand = new RelayCommand(p => RemoveSlab(p as LateSlabItem));
+
+        LoadData();
+    }
+
+    public void LoadData()
+    {
+        Shifts.Clear();
+        foreach (var s in _db.Shifts.AsNoTracking().OrderBy(x => x.Id))
+            Shifts.Add(s);
+
+        Policies.Clear();
+        foreach (var p in _db.PayrollPolicies.AsNoTracking().OrderBy(x => x.Id))
+            Policies.Add(p);
+
+        if (Shifts.Count > 0 && !_editingShiftId.HasValue)
+            SelectedShift = Shifts[0];
+        if (Policies.Count > 0 && !_editingPolicyId.HasValue)
+            SelectedPolicy = Policies[0];
+    }
+
+    private void LoadShiftForm(Shift s)
+    {
+        _editingShiftId = s.Id;
+        OnPropertyChanged(nameof(ShiftFormTitle));
+        ShiftName = s.Name;
+        StartTimeText = s.StartTime.ToString(@"hh\:mm");
+        EndTimeText = s.EndTime.ToString(@"hh\:mm");
+        CutoffTimeText = s.DayCutoffTime.ToString(@"hh\:mm");
+        RequiredDailyHours = s.RequiredDailyHours;
+        GracePeriodMinutes = s.GracePeriodMinutes;
+        WeeklyOffDay = s.WeeklyOffDay;
+    }
+
+    private void ResetShiftForm()
+    {
+        _editingShiftId = null;
+        OnPropertyChanged(nameof(ShiftFormTitle));
+        _selectedShift = null;
+        OnPropertyChanged(nameof(SelectedShift));
+        ShiftName = "وردية جديدة";
+        StartTimeText = "09:00";
+        EndTimeText = "17:00";
+        CutoffTimeText = "06:00";
+        RequiredDailyHours = 8.0;
+        GracePeriodMinutes = 15;
+        WeeklyOffDay = DayOfWeek.Friday;
+    }
+
+    private void SaveShift()
+    {
+        if (!_auth.IsAdmin)
+        {
+            AppDialog.ShowWarning("تعديل الورديات متاح لمدير النظام فقط.", "صلاحية غير كافية");
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(ShiftName) ||
+            !TimeSpan.TryParse(StartTimeText, out var start) ||
+            !TimeSpan.TryParse(EndTimeText, out var end) ||
+            !TimeSpan.TryParse(CutoffTimeText, out var cutoff))
+        {
+            AppDialog.ShowWarning("يرجى إدخال اسم الوردية وأوقات صحيحة بصيغة HH:mm (مثال: 12:00).", "بيانات غير صالحة");
+            return;
+        }
+
+        Shift entity;
+        if (_editingShiftId.HasValue)
+            entity = _db.Shifts.First(x => x.Id == _editingShiftId.Value);
+        else
+        {
+            entity = new Shift();
+            _db.Shifts.Add(entity);
+        }
+
+        entity.Name = ShiftName.Trim();
+        entity.StartTime = start;
+        entity.EndTime = end;
+        entity.DayCutoffTime = cutoff;
+        entity.RequiredDailyHours = Math.Max(1.0, RequiredDailyHours);
+        entity.GracePeriodMinutes = Math.Max(0, GracePeriodMinutes);
+        entity.WeeklyOffDay = WeeklyOffDay;
+
+        _db.AuditLogs.Add(new AuditLog
+        {
+            Username = _auth.CurrentUsername,
+            Action = "تعديل/إضافة وردية",
+            Details = $"{entity.Name} ({start:hh\\:mm} - {end:hh\\:mm})"
+        });
+        _db.SaveChanges();
+        _setStatus($"تم حفظ الوردية: {entity.Name}");
+        LoadData();
+    }
+
+    private void LoadPolicyForm(PayrollPolicy p)
+    {
+        _editingPolicyId = p.Id;
+        OnPropertyChanged(nameof(PolicyFormTitle));
+        PolicyName = p.Name;
+        _policySalaryPeriod = p.SalaryPeriod;
+        OnPropertyChanged(nameof(PolicySalaryPeriod));
+        WorkingDaysPerPeriod = p.WorkingDaysPerPeriod;
+        PolicyCalculationMethod = p.CalculationMethod;
+        LateDeductionMode = p.LateDeductionMode;
+        OvertimeMultiplier = p.OvertimeMultiplier;
+        OvertimeMinThresholdMinutes = p.OvertimeMinThresholdMinutes;
+        MissingPunchPenaltyDays = p.MissingPunchPenaltyDays;
+        AbsentPenaltyDays = p.AbsentPenaltyDays;
+        Slab1MaxMinutes = p.Slab1MaxMinutes;
+        Slab1PenaltyDays = p.Slab1PenaltyDays;
+        Slab2MaxMinutes = p.Slab2MaxMinutes;
+        Slab2PenaltyDays = p.Slab2PenaltyDays;
+
+        LateSlabs.Clear();
+        foreach (var slab in p.GetEffectiveSlabs())
+        {
+            LateSlabs.Add(new LateSlabItem
+            {
+                MaxMinutes = slab.MaxMinutes,
+                PenaltyDays = slab.PenaltyDays
+            });
+        }
+        ReindexSlabs();
+    }
+
+    private void ResetPolicyForm()
+    {
+        _editingPolicyId = null;
+        OnPropertyChanged(nameof(PolicyFormTitle));
+        _selectedPolicy = null;
+        OnPropertyChanged(nameof(SelectedPolicy));
+        PolicyName = "لائحة خصم جديدة";
+        _policySalaryPeriod = SalaryPeriod.Monthly;
+        OnPropertyChanged(nameof(PolicySalaryPeriod));
+        WorkingDaysPerPeriod = 26;
+        PolicyCalculationMethod = SalaryCalculationMethod.FixedWithDeductions;
+        LateDeductionMode = DeductionMode.PerActualMinute;
+        OvertimeMultiplier = 1.5;
+        OvertimeMinThresholdMinutes = 30;
+        MissingPunchPenaltyDays = 0.5;
+        AbsentPenaltyDays = 1.0;
+        Slab1MaxMinutes = 30;
+        Slab1PenaltyDays = 0.25;
+        Slab2MaxMinutes = 60;
+        Slab2PenaltyDays = 0.5;
+
+        LateSlabs.Clear();
+        LateSlabs.Add(new LateSlabItem { MaxMinutes = 30, PenaltyDays = 0.25 });
+        LateSlabs.Add(new LateSlabItem { MaxMinutes = 60, PenaltyDays = 0.5 });
+        ReindexSlabs();
+    }
+
+    private void AddSlab()
+    {
+        var last = LateSlabs.LastOrDefault();
+        int nextMins = last != null ? last.MaxMinutes + 30 : 30;
+        double nextPenalty = last != null ? Math.Min(1.0, Math.Round(last.PenaltyDays + 0.25, 2)) : 0.25;
+        LateSlabs.Add(new LateSlabItem { MaxMinutes = nextMins, PenaltyDays = nextPenalty });
+        ReindexSlabs();
+    }
+
+    private void RemoveSlab(LateSlabItem? item)
+    {
+        if (item == null) return;
+        if (LateSlabs.Count <= 1)
+        {
+            AppDialog.ShowInfo("يجب الإبقاء على شريحة واحدة على الأقل في نظام الشرائح.");
+            return;
+        }
+        LateSlabs.Remove(item);
+        ReindexSlabs();
+    }
+
+    private void ReindexSlabs()
+    {
+        for (int i = 0; i < LateSlabs.Count; i++)
+            LateSlabs[i].Index = i + 1;
+    }
+
+    private void SavePolicy()
+    {
+        if (!_auth.IsAdmin)
+        {
+            AppDialog.ShowWarning("تعديل سياسات الخصم متاح لمدير النظام فقط.", "صلاحية غير كافية");
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(PolicyName))
+        {
+            AppDialog.ShowWarning("يرجى إدخال اسم السياسة.");
+            return;
+        }
+
+        PayrollPolicy entity;
+        if (_editingPolicyId.HasValue)
+            entity = _db.PayrollPolicies.First(x => x.Id == _editingPolicyId.Value);
+        else
+        {
+            entity = new PayrollPolicy();
+            _db.PayrollPolicies.Add(entity);
+        }
+
+        entity.Name = PolicyName.Trim();
+        entity.SalaryPeriod = PolicySalaryPeriod;
+        entity.WorkingDaysPerPeriod = Math.Max(1, WorkingDaysPerPeriod);
+        entity.CalculationMethod = PolicyCalculationMethod;
+        entity.LateDeductionMode = LateDeductionMode;
+        entity.OvertimeMultiplier = OvertimeMultiplier;
+        entity.OvertimeMinThresholdMinutes = OvertimeMinThresholdMinutes;
+        entity.MissingPunchPenaltyDays = MissingPunchPenaltyDays;
+        entity.AbsentPenaltyDays = AbsentPenaltyDays;
+        var orderedSlabs = LateSlabs
+            .Where(s => s.MaxMinutes > 0)
+            .OrderBy(s => s.MaxMinutes)
+            .Select(s => new LateSlabRule { MaxMinutes = s.MaxMinutes, PenaltyDays = Math.Max(0, s.PenaltyDays) })
+            .ToList();
+        if (orderedSlabs.Count == 0)
+        {
+            orderedSlabs.Add(new LateSlabRule { MaxMinutes = 30, PenaltyDays = 0.25 });
+            orderedSlabs.Add(new LateSlabRule { MaxMinutes = 60, PenaltyDays = 0.5 });
+        }
+
+        entity.LateSlabsJson = JsonSerializer.Serialize(orderedSlabs);
+        entity.Slab1MaxMinutes = orderedSlabs[0].MaxMinutes;
+        entity.Slab1PenaltyDays = orderedSlabs[0].PenaltyDays;
+        entity.Slab2MaxMinutes = orderedSlabs.Count > 1 ? orderedSlabs[1].MaxMinutes : orderedSlabs[0].MaxMinutes;
+        entity.Slab2PenaltyDays = orderedSlabs.Count > 1 ? orderedSlabs[1].PenaltyDays : orderedSlabs[0].PenaltyDays;
+
+        _db.AuditLogs.Add(new AuditLog
+        {
+            Username = _auth.CurrentUsername,
+            Action = "تعديل/إضافة سياسة خصم",
+            Details = entity.Name
+        });
+        _db.SaveChanges();
+        _setStatus($"تم حفظ سياسة الخصم: {entity.Name}");
+        LoadData();
+    }
+}

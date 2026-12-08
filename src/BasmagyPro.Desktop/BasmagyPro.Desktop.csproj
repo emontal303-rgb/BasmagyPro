@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Version>1.0.35</Version>
+    <AssemblyVersion>1.0.35.0</AssemblyVersion>
+    <FileVersion>1.0.35.0</FileVersion>
+    <Version>1.0.35</Version>
+    <AssemblyVersion>1.0.35.0</AssemblyVersion>
+    <FileVersion>1.0.35.0</FileVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <ApplicationIcon>Resources\Icons\app_icon.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="9.0.0" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="9.0.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\BasmagyPro.Domain\BasmagyPro.Domain.csproj" />
+    <ProjectReference Include="..\BasmagyPro.Application\BasmagyPro.Application.csproj" />
+    <ProjectReference Include="..\BasmagyPro.Infrastructure\BasmagyPro.Infrastructure.csproj" />
+    <ProjectReference Include="..\BasmagyPro.DeviceIntegration\BasmagyPro.DeviceIntegration.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="Resources\Fonts\*.ttf" />
+    <Resource Include="Resources\Icons\*.png" />
+    <Resource Include="Resources\Icons\*.ico" />
+  </ItemGroup>
+</Project>

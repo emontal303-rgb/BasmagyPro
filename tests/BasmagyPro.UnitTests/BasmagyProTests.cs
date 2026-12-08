@@ -1,0 +1,229 @@
+using BasmagyPro.Application.Services;
+using BasmagyPro.DeviceIntegration.Exporters;
+using BasmagyPro.DeviceIntegration.Models;
+using BasmagyPro.DeviceIntegration.Parsers;
+using BasmagyPro.Domain.Entities;
+using BasmagyPro.Domain.Enums;
+using Xunit;
+
+namespace BasmagyPro.UnitTests;
+
+public class BasmagyProTests
+{
+    [Fact]
+    public void ZkAttLogParser_ShouldParseRealSampleLines()
+    {
+        var sample = "7\t2026-12-01 12:21:27\t1\t255\t1\t0\n2\t2026-12-03 00:15:49\t1\t255\t1\t0";
+        var parser = new ZkAttLogParser();
+
+        var (records, invalid) = parser.ParseContent(sample);
+
+        Assert.Equal(0, invalid);
+        Assert.Equal(2, records.Count);
+        Assert.Equal(7, records[0].DeviceUserId);
+        Assert.Equal(255, records[0].PunchState);
+    }
+
+    [Fact]
+    public void ZkUserDatExporter_ShouldRoundTrip72ByteRecords()
+    {
+        var exporter = new ZkUserDatExporter();
+        var users = new[] { new ZkUserRecord(8, "ayman"), new ZkUserRecord(9, "kareem") };
+
+        var bytes = exporter.BuildUserDatBytes(users);
+        Assert.Equal(144, bytes.Length);
+        Assert.Equal(30008, BitConverter.ToUInt16(bytes, 0));
+        Assert.Equal(0, bytes[39]);
+
+        var parsed = exporter.ParseUserDatBytes(bytes);
+        Assert.Equal(2, parsed.Count);
+        Assert.Equal("ayman", parsed[0].Name);
+        Assert.Equal(9, parsed[1].DeviceUserId);
+    }
+
+    [Fact]
+    public void AttendanceEngine_ShouldAssignMidnightPunchToPreviousWorkDay()
+    {
+        var engine = new AttendanceEngine();
+        var shift = new Shift { StartTime = new(12, 0, 0), EndTime = new(22, 0, 0), DayCutoffTime = new(6, 0, 0) };
+        var emp = new Employee { Id = 1, DeviceUserId = 2 };
+        var policy = new PayrollPolicy();
+
+        var punches = new[]
+        {
+            new RawPunchLog { DeviceUserId = 2, Timestamp = new DateTime(2026, 12, 2, 11, 59, 20) },
+            new RawPunchLog { DeviceUserId = 2, Timestamp = new DateTime(2026, 12, 3, 0, 15, 49) }
+        };
+
+        var result = engine.CalculateRange(emp, shift, policy, punches, Array.Empty<LeaveRecord>(),
+            new DateOnly(2026, 12, 2), new DateOnly(2026, 12, 2));
+
+        Assert.Single(result);
+        Assert.Equal(AttendanceStatus.Present, result[0].Status);
+        Assert.Equal(new DateTime(2026, 12, 3, 0, 15, 49), result[0].CheckOut);
+    }
+
+    [Fact]
+    public void AttendanceEngine_ShouldMarkOfficialHolidayWithoutAbsence()
+    {
+        var engine = new AttendanceEngine();
+        var shift = new Shift();
+        var emp = new Employee { Id = 1, DeviceUserId = 1 };
+        var policy = new PayrollPolicy();
+        var holidays = new[] { new OfficialHoliday { Date = new DateOnly(2026, 12, 5), Name = "عيد رسمي" } };
+
+        var result = engine.CalculateRange(emp, shift, policy, Array.Empty<RawPunchLog>(), Array.Empty<LeaveRecord>(),
+            new DateOnly(2026, 12, 5), new DateOnly(2026, 12, 5), holidays);
+
+        Assert.Single(result);
+        Assert.Equal(AttendanceStatus.Holiday, result[0].Status);
+    }
+
+    [Fact]
+    public void PayrollEngine_ShouldCalculateFixedWithDeductionsAndAdjustments()
+    {
+        var engine = new PayrollEngine();
+        var shift = new Shift { RequiredDailyHours = 10.0 };
+        var emp = new Employee
+        {
+            Id = 1,
+            DeviceUserId = 1,
+            BaseSalary = 2600m
+        };
+        var policy = new PayrollPolicy
+        {
+            WorkingDaysPerPeriod = 26,
+            CalculationMethod = SalaryCalculationMethod.FixedWithDeductions,
+            LateDeductionMode = DeductionMode.PerActualMinute,
+            AbsentPenaltyDays = 1.0,
+            MissingPunchPenaltyDays = 0.5,
+            OvertimeMultiplier = 1.5
+        };
+
+        var records = new[]
+        {
+            new DailyAttendance { EmployeeId = 1, Status = AttendanceStatus.Present, LateMinutes = 60, OvertimeMinutes = 60 },
+            new DailyAttendance { EmployeeId = 1, Status = AttendanceStatus.Absent },
+            new DailyAttendance { EmployeeId = 1, Status = AttendanceStatus.MissingPunch }
+        };
+
+        var adjustments = new[]
+        {
+            new SalaryAdjustment { EmployeeId = 1, Type = AdjustmentType.Bonus, Amount = 200m },
+            new SalaryAdjustment { EmployeeId = 1, Type = AdjustmentType.Advance, Amount = 100m }
+        };
+
+        // daily=100, hourly=10, overtime=10*1.5=15, absent=100, missing=50, late=10, advance=100 -> deductions=260, bonus=200
+        // net = 2600 + 15 + 200 - 260 = 2555
+        var summary = engine.CalculatePayroll(emp, shift, policy, records, adjustments);
+
+        Assert.Equal(15m, summary.OvertimeAmount);
+        Assert.Equal(200m, summary.BonusAmount);
+        Assert.Equal(260m, summary.TotalDeductions);
+        Assert.Equal(2555m, summary.NetSalary);
+    }
+
+    [Fact]
+    public void PayrollEngine_ShouldCalculateActualWorkedHours()
+    {
+        var engine = new PayrollEngine();
+        var shift = new Shift { RequiredDailyHours = 8.0 };
+        var emp = new Employee
+        {
+            Id = 2,
+            DeviceUserId = 2,
+            BaseSalary = 2400m
+        };
+        var policy = new PayrollPolicy
+        {
+            WorkingDaysPerPeriod = 30, // daily=80, hourly=10
+            CalculationMethod = SalaryCalculationMethod.ActualWorkedHours
+        };
+        var records = new[]
+        {
+            new DailyAttendance { EmployeeId = 2, Status = AttendanceStatus.Present, WorkedMinutes = 600 } // 10 hours -> 100
+        };
+
+        var summary = engine.CalculatePayroll(emp, shift, policy, records);
+        Assert.Equal(100m, summary.NetSalary);
+    }
+
+    [Fact]
+    public void PayrollEngine_ShouldCalculateDynamicLateSlabs()
+    {
+        var engine = new PayrollEngine();
+        var shift = new Shift { RequiredDailyHours = 8.0 };
+        var emp = new Employee
+        {
+            Id = 3,
+            DeviceUserId = 3,
+            BaseSalary = 3000m
+        };
+        var policy = new PayrollPolicy
+        {
+            WorkingDaysPerPeriod = 30, // daily = 100
+            CalculationMethod = SalaryCalculationMethod.FixedWithDeductions,
+            LateDeductionMode = DeductionMode.BySlabs,
+            LateSlabsJson = "[{\"MaxMinutes\":15,\"PenaltyDays\":0.1},{\"MaxMinutes\":45,\"PenaltyDays\":0.25},{\"MaxMinutes\":90,\"PenaltyDays\":0.75}]"
+        };
+        var records = new[]
+        {
+            new DailyAttendance { EmployeeId = 3, Status = AttendanceStatus.Present, LateMinutes = 10 },  // 10
+            new DailyAttendance { EmployeeId = 3, Status = AttendanceStatus.Present, LateMinutes = 30 },  // 25
+            new DailyAttendance { EmployeeId = 3, Status = AttendanceStatus.Present, LateMinutes = 60 },  // 75
+            new DailyAttendance { EmployeeId = 3, Status = AttendanceStatus.Present, LateMinutes = 120 }  // 100 (exceeded all slabs)
+        };
+
+        var summary = engine.CalculatePayroll(emp, shift, policy, records);
+        Assert.Equal(210m, summary.TotalDeductions);
+        Assert.Equal(2790m, summary.NetSalary);
+    }
+
+    [Fact]
+    public void AttendanceAndPayroll_ShouldHandleMultipleLeavesOnSameDay_AndUnpaidLeaveDeduction()
+    {
+        var attEngine = new AttendanceEngine();
+        var payEngine = new PayrollEngine();
+
+        var shift = new Shift
+        {
+            StartTime = new TimeSpan(9, 0, 0),
+            EndTime = new TimeSpan(17, 0, 0),
+            DayCutoffTime = new TimeSpan(6, 0, 0),
+            RequiredDailyHours = 8.0,
+            GracePeriodMinutes = 0,
+            WeeklyOffDay = DayOfWeek.Friday
+        };
+        var policy = new PayrollPolicy
+        {
+            WorkingDaysPerPeriod = 30, // daily = 100
+            CalculationMethod = SalaryCalculationMethod.FixedWithDeductions,
+            LateDeductionMode = DeductionMode.PerActualMinute
+        };
+        var emp = new Employee { Id = 4, DeviceUserId = 4, BaseSalary = 3000m };
+
+        var d1 = new DateOnly(2026, 12, 6);
+        var d2 = new DateOnly(2026, 12, 7);
+
+        var punches = new[]
+        {
+            new RawPunchLog { DeviceUserId = 4, Timestamp = new DateTime(2026, 12, 6, 10, 0, 0) }, // 60 mins late
+            new RawPunchLog { DeviceUserId = 4, Timestamp = new DateTime(2026, 12, 6, 17, 0, 0) }
+        };
+        var leaves = new[]
+        {
+            new LeaveRecord { EmployeeId = 4, Date = d1, Type = LeaveType.Permission, PermissionMinutes = 30 },
+            new LeaveRecord { EmployeeId = 4, Date = d1, Type = LeaveType.Permission, PermissionMinutes = 30 }, // total 60 mins perm -> 0 late
+            new LeaveRecord { EmployeeId = 4, Date = d2, Type = LeaveType.Unpaid } // unpaid leave -> deduct 1 day (100)
+        };
+
+        var daily = attEngine.CalculateRange(emp, shift, policy, punches, leaves, d1, d2);
+        Assert.Equal(0, daily[0].LateMinutes);
+        Assert.Equal(AttendanceStatus.Leave, daily[1].Status);
+
+        var summary = payEngine.CalculatePayroll(emp, shift, policy, daily, null, leaves);
+        Assert.Equal(1, summary.LeaveDays);
+        Assert.Equal(100m, summary.TotalDeductions);
+        Assert.Equal(2900m, summary.NetSalary);
+    }
+}

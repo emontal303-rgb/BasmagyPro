@@ -1,0 +1,726 @@
+using System.Collections.ObjectModel;
+using System.IO;
+using System.Windows;
+using System.Windows.Input;
+using BasmagyPro.Desktop.Services;
+using BasmagyPro.Domain.Entities;
+using BasmagyPro.Domain.Enums;
+using BasmagyPro.Infrastructure.Backup;
+using BasmagyPro.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Win32;
+
+namespace BasmagyPro.Desktop.ViewModels;
+
+public class BackupFileInfo : ViewModelBase
+{
+    private bool _isSelected;
+    public bool IsSelected { get => _isSelected; set => SetProperty(ref _isSelected, value); }
+    public string FileName { get; set; } = string.Empty;
+    public string FullPath { get; set; } = string.Empty;
+    public DateTime CreatedAt { get; set; }
+    public string SizeFormatted { get; set; } = string.Empty;
+}
+
+public class SettingsAndBackupViewModel : ViewModelBase
+{
+    private readonly BasmagyDbContext _db;
+    private readonly SqliteBackupService _backupService;
+    private readonly CacheService _cacheService;
+    private readonly AuthService _auth;
+    private readonly Action<string> _setStatus;
+    private readonly Action _requestSwitchUser;
+    private readonly Action? _onFactoryReset;
+    private readonly Action<double>? _onUiScaleChanged;
+
+    private static readonly double[] ZoomLevels = { 0.85, 0.90, 0.95, 1.00, 1.05, 1.10, 1.15 };
+    private int _zoomIndex = 3; // 1.00 الافتراضي
+
+    public ObservableCollection<BackupFileInfo> AvailableBackups { get; } = new();
+    public ObservableCollection<AuditLog> RecentAuditLogs { get; } = new();
+    public ObservableCollection<AppUser> AppUsers { get; } = new();
+
+    public Array UserRoles => Enum.GetValues(typeof(UserRole));
+
+    public bool IsAdmin => _auth.IsAdmin;
+    public string CurrentUserDisplay => $"{_auth.CurrentUsername} ({_auth.CurrentRoleDisplay})";
+
+    private string _companyName = "شركتي";
+    public string CompanyName { get => _companyName; set => SetProperty(ref _companyName, value); }
+
+    private string _logoPath = string.Empty;
+    public string LogoPath { get => _logoPath; set => SetProperty(ref _logoPath, value); }
+
+    private string _backupFolderPath = AppPaths.BackupsFolder;
+    public string BackupFolderPath { get => _backupFolderPath; set => SetProperty(ref _backupFolderPath, value); }
+
+    private bool _autoBackupOnExit = true;
+    public bool AutoBackupOnExit { get => _autoBackupOnExit; set => SetProperty(ref _autoBackupOnExit, value); }
+
+    private int _maxBackupsToKeep = 10;
+    public int MaxBackupsToKeep { get => _maxBackupsToKeep; set => SetProperty(ref _maxBackupsToKeep, value); }
+
+    public bool CanZoomIn => _zoomIndex < ZoomLevels.Length - 1;
+    public bool CanZoomOut => _zoomIndex > 0;
+    public bool IsNotDefaultZoom => _zoomIndex != 3;
+    public string UiScaleDisplay
+    {
+        get
+        {
+            int pct = (int)Math.Round(ZoomLevels[_zoomIndex] * 100);
+            int delta = _zoomIndex - 3;
+            return delta == 0
+                ? $"{pct}% (الافتراضي)"
+                : delta > 0 ? $"{pct}% (+{delta})" : $"{pct}% ({delta})";
+        }
+    }
+
+    private int _backupsToDeleteCount = 5;
+    public int BackupsToDeleteCount { get => _backupsToDeleteCount; set => SetProperty(ref _backupsToDeleteCount, value); }
+
+    private string _lastCacheCleanupText = "التنظيف التلقائي اليومي مفعّل";
+    public string LastCacheCleanupText { get => _lastCacheCleanupText; set => SetProperty(ref _lastCacheCleanupText, value); }
+
+    private BackupFileInfo? _selectedBackup;
+    public BackupFileInfo? SelectedBackup { get => _selectedBackup; set => SetProperty(ref _selectedBackup, value); }
+
+    // --- User Management ---
+    private AppUser? _selectedAppUser;
+    public AppUser? SelectedAppUser
+    {
+        get => _selectedAppUser;
+        set
+        {
+            if (SetProperty(ref _selectedAppUser, value) && value != null)
+            {
+                EditUsername = value.Username;
+                EditUserRole = value.Role;
+                EditNewPassword = string.Empty;
+            }
+        }
+    }
+
+    private string _editUsername = string.Empty;
+    public string EditUsername { get => _editUsername; set => SetProperty(ref _editUsername, value); }
+
+    private string _editNewPassword = string.Empty;
+    public string EditNewPassword { get => _editNewPassword; set => SetProperty(ref _editNewPassword, value); }
+
+    private UserRole _editUserRole = UserRole.User;
+    public UserRole EditUserRole { get => _editUserRole; set => SetProperty(ref _editUserRole, value); }
+
+    public ICommand BrowseLogoCommand { get; }
+    public ICommand BrowseBackupFolderCommand { get; }
+    public ICommand SaveSettingsCommand { get; }
+    public ICommand SaveBackupSettingsCommand { get; }
+    public ICommand CreateBackupNowCommand { get; }
+    public ICommand SaveBackupToCustomPathCommand { get; }
+    public ICommand CleanCacheNowCommand { get; }
+    public ICommand RestoreBackupCommand { get; }
+    public ICommand DeleteSelectedBackupsCommand { get; }
+    public ICommand DeleteOldestCountCommand { get; }
+    public ICommand RefreshBackupsCommand { get; }
+    public ICommand SwitchUserCommand { get; }
+    public ICommand SaveUserChangesCommand { get; }
+    public ICommand AddNewUserCommand { get; }
+    public ICommand FactoryResetCommand { get; }
+    public ICommand ZoomInCommand { get; }
+    public ICommand ZoomOutCommand { get; }
+    public ICommand ResetZoomCommand { get; }
+
+    public SettingsAndBackupViewModel(
+        BasmagyDbContext db,
+        SqliteBackupService backupService,
+        CacheService cacheService,
+        AuthService auth,
+        Action<string> setStatus,
+        Action requestSwitchUser,
+        Action? onFactoryReset = null,
+        Action<double>? onUiScaleChanged = null)
+    {
+        _db = db;
+        _backupService = backupService;
+        _cacheService = cacheService;
+        _auth = auth;
+        _setStatus = setStatus;
+        _requestSwitchUser = requestSwitchUser;
+        _onFactoryReset = onFactoryReset;
+        _onUiScaleChanged = onUiScaleChanged;
+
+        _auth.AuthStateChanged += () =>
+        {
+            OnPropertyChanged(nameof(IsAdmin));
+            OnPropertyChanged(nameof(CurrentUserDisplay));
+        };
+
+        BrowseLogoCommand = new RelayCommand(_ => BrowseLogo());
+        BrowseBackupFolderCommand = new RelayCommand(_ => BrowseBackupFolder());
+        SaveSettingsCommand = new RelayCommand(_ => SaveSettings());
+        SaveBackupSettingsCommand = new RelayCommand(_ => SaveBackupSettings());
+        CreateBackupNowCommand = new RelayCommand(_ => CreateBackupNow());
+        SaveBackupToCustomPathCommand = new RelayCommand(_ => SaveBackupToCustomPath());
+        CleanCacheNowCommand = new RelayCommand(_ => CleanCacheNow());
+        RestoreBackupCommand = new RelayCommand(_ => RestoreSelectedBackup(), _ => SelectedBackup != null);
+        DeleteSelectedBackupsCommand = new RelayCommand(_ => DeleteSelectedBackups());
+        DeleteOldestCountCommand = new RelayCommand(_ => DeleteOldestCount());
+        RefreshBackupsCommand = new RelayCommand(_ => LoadBackups());
+        SwitchUserCommand = new RelayCommand(_ => _requestSwitchUser());
+        SaveUserChangesCommand = new RelayCommand(_ => SaveUserChanges(), _ => SelectedAppUser != null);
+        AddNewUserCommand = new RelayCommand(_ => AddNewUser());
+        FactoryResetCommand = new RelayCommand(_ => FactoryReset());
+        ZoomInCommand = new RelayCommand(_ => SetZoomIndex(_zoomIndex + 1), _ => CanZoomIn);
+        ZoomOutCommand = new RelayCommand(_ => SetZoomIndex(_zoomIndex - 1), _ => CanZoomOut);
+        ResetZoomCommand = new RelayCommand(_ => SetZoomIndex(3), _ => IsNotDefaultZoom);
+
+        LoadData();
+    }
+
+    public void LoadData()
+    {
+        var settings = _db.CompanySettings.FirstOrDefault();
+        if (settings != null)
+        {
+            CompanyName = settings.CompanyName;
+            LogoPath = settings.LogoPath ?? string.Empty;
+            BackupFolderPath = string.IsNullOrWhiteSpace(settings.BackupFolderPath) ? AppPaths.BackupsFolder : settings.BackupFolderPath;
+            AutoBackupOnExit = settings.AutoBackupOnExit;
+            MaxBackupsToKeep = settings.MaxBackupsToKeep;
+            _zoomIndex = FindNearestZoomIndex(settings.UiScale);
+            NotifyZoomProperties();
+        }
+
+        LoadBackups();
+        LoadUsers();
+        LoadAuditLogs();
+        UpdateCacheStatusText();
+    }
+
+    private static int FindNearestZoomIndex(double scale)
+    {
+        int bestIdx = 3;
+        double bestDiff = double.MaxValue;
+        for (int i = 0; i < ZoomLevels.Length; i++)
+        {
+            var diff = Math.Abs(ZoomLevels[i] - scale);
+            if (diff < bestDiff)
+            {
+                bestDiff = diff;
+                bestIdx = i;
+            }
+        }
+        return bestIdx;
+    }
+
+    private void SetZoomIndex(int newIndex)
+    {
+        int clamped = Math.Clamp(newIndex, 0, ZoomLevels.Length - 1);
+        if (clamped == _zoomIndex) return;
+
+        _zoomIndex = clamped;
+        double scale = ZoomLevels[_zoomIndex];
+        _onUiScaleChanged?.Invoke(scale);
+        NotifyZoomProperties();
+
+        try
+        {
+            var settings = _db.CompanySettings.FirstOrDefault();
+            if (settings != null)
+            {
+                settings.UiScale = scale;
+                _db.SaveChanges();
+            }
+        }
+        catch { }
+
+        _setStatus($"تم ضبط حجم عرض البرنامج على {UiScaleDisplay}");
+    }
+
+    private void NotifyZoomProperties()
+    {
+        OnPropertyChanged(nameof(CanZoomIn));
+        OnPropertyChanged(nameof(CanZoomOut));
+        OnPropertyChanged(nameof(IsNotDefaultZoom));
+        OnPropertyChanged(nameof(UiScaleDisplay));
+        CommandManager.InvalidateRequerySuggested();
+    }
+
+    private void UpdateCacheStatusText()
+    {
+        var last = _cacheService.GetLastCleanupDate();
+        LastCacheCleanupText = last.HasValue
+            ? $"آخر تنظيف للكاش: {last.Value:yyyy-MM-dd HH:mm} (التنظيف اليومي التلقائي مفعّل)"
+            : "التنظيف اليومي التلقائي للكاش مفعّل";
+    }
+
+    private void LoadBackups()
+    {
+        AvailableBackups.Clear();
+        var folder = string.IsNullOrWhiteSpace(BackupFolderPath) ? AppPaths.BackupsFolder : BackupFolderPath;
+        if (!Directory.Exists(folder)) return;
+
+        var files = new DirectoryInfo(folder)
+            .GetFiles("*.db")
+            .OrderByDescending(f => f.CreationTime);
+
+        foreach (var f in files)
+        {
+            AvailableBackups.Add(new BackupFileInfo
+            {
+                FileName = f.Name,
+                FullPath = f.FullName,
+                CreatedAt = f.CreationTime,
+                SizeFormatted = $"{f.Length / 1024.0:N1} KB"
+            });
+        }
+    }
+
+    private void LoadUsers()
+    {
+        var selectedId = SelectedAppUser?.Id;
+        AppUsers.Clear();
+        foreach (var u in _db.AppUsers.AsNoTracking().OrderBy(x => x.Id))
+            AppUsers.Add(u);
+
+        if (selectedId.HasValue)
+            SelectedAppUser = AppUsers.FirstOrDefault(u => u.Id == selectedId.Value);
+        if (SelectedAppUser == null && AppUsers.Count > 0)
+            SelectedAppUser = AppUsers[0];
+    }
+
+    private void LoadAuditLogs()
+    {
+        RecentAuditLogs.Clear();
+        foreach (var log in _db.AuditLogs.AsNoTracking().OrderByDescending(l => l.CreatedAt).Take(30))
+            RecentAuditLogs.Add(log);
+    }
+
+    private void BrowseLogo()
+    {
+        var dlg = new OpenFileDialog
+        {
+            Title = "اختر شعار الشركة",
+            Filter = "ملفات الصور (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg"
+        };
+        if (dlg.ShowDialog() == true)
+            LogoPath = dlg.FileName;
+    }
+
+    private void BrowseBackupFolder()
+    {
+        if (!_auth.IsAdmin)
+        {
+            AppDialog.ShowWarning("تغيير مجلد النسخ الاحتياطي متاح لمدير النظام فقط.", "صلاحية غير كافية");
+            return;
+        }
+
+        var dlg = new OpenFolderDialog { Title = "اختر المجلد الرئيسي لحفظ النسخ الاحتياطية" };
+        if (dlg.ShowDialog() == true)
+        {
+            BackupFolderPath = dlg.FolderName;
+
+            var settings = _db.CompanySettings.FirstOrDefault();
+            if (settings == null)
+            {
+                settings = new CompanySettings();
+                _db.CompanySettings.Add(settings);
+            }
+            settings.BackupFolderPath = BackupFolderPath;
+            _db.SaveChanges();
+            _setStatus($"تم تحديث وحفظ المجلد الرئيسي للنسخ الاحتياطية: {BackupFolderPath}");
+            LoadBackups();
+        }
+    }
+
+    private void SaveSettings()
+    {
+        if (!_auth.IsAdmin)
+        {
+            AppDialog.ShowWarning("تعديل الإعدادات متاح لمدير النظام فقط.", "صلاحية غير كافية");
+            return;
+        }
+
+        var settings = _db.CompanySettings.FirstOrDefault();
+        if (settings == null)
+        {
+            settings = new CompanySettings();
+            _db.CompanySettings.Add(settings);
+        }
+
+        settings.CompanyName = string.IsNullOrWhiteSpace(CompanyName) ? "شركتي" : CompanyName.Trim();
+        settings.LogoPath = string.IsNullOrWhiteSpace(LogoPath) ? null : LogoPath.Trim();
+
+        _db.SaveChanges();
+        _setStatus("تم حفظ إعدادات الشركة بنجاح.");
+    }
+
+    private void SaveBackupSettings()
+    {
+        if (!_auth.IsAdmin)
+        {
+            AppDialog.ShowWarning("تعديل إعدادات النسخ الاحتياطي متاح لمدير النظام فقط.", "صلاحية غير كافية");
+            return;
+        }
+
+        var settings = _db.CompanySettings.FirstOrDefault();
+        if (settings == null)
+        {
+            settings = new CompanySettings();
+            _db.CompanySettings.Add(settings);
+        }
+
+        settings.BackupFolderPath = string.IsNullOrWhiteSpace(BackupFolderPath) ? AppPaths.BackupsFolder : BackupFolderPath.Trim();
+        settings.AutoBackupOnExit = AutoBackupOnExit;
+        settings.MaxBackupsToKeep = Math.Max(1, MaxBackupsToKeep);
+        MaxBackupsToKeep = settings.MaxBackupsToKeep;
+
+        _db.SaveChanges();
+        _setStatus("تم حفظ إعدادات النسخ الاحتياطي بنجاح.");
+        LoadBackups();
+    }
+
+    private void CreateBackupNow()
+    {
+        try
+        {
+            var path = _backupService.CreateBackup(BackupFolderPath);
+            _setStatus($"تم إنشاء نسخة احتياطية: {path}");
+            AppDialog.ShowSuccess($"تم إنشاء نسخة احتياطية بنجاح:\n{path}");
+            LoadBackups();
+        }
+        catch (Exception ex)
+        {
+            AppDialog.ShowError($"تعذر إنشاء النسخة الاحتياطية:\n{ex.Message}", "خطأ في النسخ الاحتياطي");
+        }
+    }
+
+    private void SaveBackupToCustomPath()
+    {
+        var dlg = new SaveFileDialog
+        {
+            Title = "حفظ نسخة احتياطية في مسار محدد",
+            FileName = $"BasmagyPro_Backup_{DateTime.Now:yyyyMMdd_HHmmss}.db",
+            Filter = "SQLite Database (*.db)|*.db",
+            DefaultExt = ".db",
+            AddExtension = true
+        };
+        if (dlg.ShowDialog() != true) return;
+
+        try
+        {
+            _backupService.CreateBackupToFile(dlg.FileName);
+            _setStatus($"تم حفظ النسخة الاحتياطية في: {dlg.FileName}");
+            AppDialog.ShowSuccess($"تم حفظ النسخة الاحتياطية بنجاح في:\n{dlg.FileName}");
+            LoadBackups();
+        }
+        catch (Exception ex)
+        {
+            AppDialog.ShowError($"تعذر حفظ النسخة الاحتياطية في المسار المحدد:\n{ex.Message}", "خطأ في الحفظ");
+        }
+    }
+
+    private void CleanCacheNow()
+    {
+        var result = _cacheService.CleanCache();
+        UpdateCacheStatusText();
+        double kb = result.FreedBytes / 1024.0;
+        _setStatus($"تم تنظيف الكاش وضغط قاعدة البيانات ({result.DeletedFilesCount} ملف مؤقت، {kb:N1} KB).");
+        AppDialog.ShowSuccess($"تم تنظيف الكاش وضغط قاعدة البيانات بنجاح.\nالملفات المؤقتة المحذوفة: {result.DeletedFilesCount}", "تنظيف الكاش");
+    }
+
+    private void RestoreSelectedBackup()
+    {
+        if (!_auth.IsAdmin)
+        {
+            AppDialog.ShowWarning("استعادة النسخة الاحتياطية متاحة لمدير النظام فقط.", "صلاحية غير كافية");
+            return;
+        }
+        if (SelectedBackup == null) return;
+
+        if (!AppDialog.Confirm(
+            $"سيتم استبدال قاعدة البيانات الحالية بالنسخة:\n{SelectedBackup.FileName}\n\nسيتم أخذ نسخة أمان تلقائية قبل الاستعادة. هل تريد المتابعة؟",
+            "تأكيد الاستعادة الآمنة"))
+            return;
+
+        try
+        {
+            _backupService.RestoreBackup(SelectedBackup.FullPath);
+            _db.ChangeTracker.Clear();
+            _db.AuditLogs.Add(new AuditLog
+            {
+                Username = _auth.CurrentUsername,
+                Action = "استعادة نسخة احتياطية",
+                Details = SelectedBackup.FileName
+            });
+            _db.SaveChanges();
+
+            AppDialog.ShowSuccess("تمت استعادة قاعدة البيانات بنجاح.");
+            _setStatus($"تمت استعادة النسخة: {SelectedBackup.FileName}");
+            LoadData();
+        }
+        catch (Exception ex)
+        {
+            AppDialog.ShowError($"تعذر استعادة النسخة الاحتياطية:\n{ex.Message}", "خطأ في الاستعادة");
+        }
+    }
+
+    private void DeleteSelectedBackups()
+    {
+        if (!_auth.IsAdmin)
+        {
+            AppDialog.ShowWarning("حذف النسخ الاحتياطية متاح لمدير النظام فقط.", "صلاحية غير كافية");
+            return;
+        }
+
+        var targets = AvailableBackups.Where(b => b.IsSelected).ToList();
+        if (targets.Count == 0 && SelectedBackup != null)
+            targets.Add(SelectedBackup);
+
+        if (targets.Count == 0)
+        {
+            AppDialog.ShowInfo("يرجى تحديد نسخة احتياطية واحدة على الأقل للحذف.");
+            return;
+        }
+
+        var msg = targets.Count == 1
+            ? $"هل أنت متأكد من حذف النسخة الاحتياطية:\n{targets[0].FileName}؟\nلا يمكن التراجع عن الحذف."
+            : $"هل أنت متأكد من حذف عدد ({targets.Count}) نسخ احتياطية محددة؟\nلا يمكن التراجع عن الحذف.";
+
+        if (!AppDialog.Confirm(msg, "تأكيد الحذف", isDanger: true))
+            return;
+
+        int deleted = 0;
+        foreach (var b in targets)
+        {
+            if (File.Exists(b.FullPath))
+            {
+                File.Delete(b.FullPath);
+                deleted++;
+            }
+        }
+
+        _db.AuditLogs.Add(new AuditLog
+        {
+            Username = _auth.CurrentUsername,
+            Action = "حذف نسخ احتياطية",
+            Details = $"تم حذف {deleted} نسخة احتياطية"
+        });
+        _db.SaveChanges();
+
+        _setStatus($"تم حذف {deleted} نسخة احتياطية بنجاح.");
+        LoadBackups();
+        LoadAuditLogs();
+    }
+
+    private void DeleteOldestCount()
+    {
+        if (!_auth.IsAdmin)
+        {
+            AppDialog.ShowWarning("حذف النسخ الاحتياطية متاح لمدير النظام فقط.", "صلاحية غير كافية");
+            return;
+        }
+        if (BackupsToDeleteCount <= 0)
+        {
+            AppDialog.ShowWarning("يرجى إدخال عدد صحيح أكبر من الصفر.");
+            return;
+        }
+        if (AvailableBackups.Count == 0)
+        {
+            AppDialog.ShowInfo("لا توجد نسخ احتياطية متاحة للحذف.");
+            return;
+        }
+
+        var targets = AvailableBackups
+            .OrderBy(b => b.CreatedAt)
+            .Take(BackupsToDeleteCount)
+            .ToList();
+
+        if (!AppDialog.Confirm(
+            $"هل أنت متأكد من حذف أقدم ({targets.Count}) نسخ احتياطية من إجمالي ({AvailableBackups.Count})؟\nلا يمكن التراجع عن الحذف.",
+            "تأكيد حذف النسخ الأقدم",
+            isDanger: true))
+            return;
+
+        int deleted = 0;
+        foreach (var b in targets)
+        {
+            if (File.Exists(b.FullPath))
+            {
+                File.Delete(b.FullPath);
+                deleted++;
+            }
+        }
+
+        _db.AuditLogs.Add(new AuditLog
+        {
+            Username = _auth.CurrentUsername,
+            Action = "حذف أقدم النسخ الاحتياطية",
+            Details = $"تم حذف أقدم {deleted} نسخ احتياطية"
+        });
+        _db.SaveChanges();
+
+        _setStatus($"تم حذف أقدم {deleted} نسخ احتياطية بنجاح.");
+        LoadBackups();
+        LoadAuditLogs();
+    }
+
+    private void SaveUserChanges()
+    {
+        if (!_auth.IsAdmin)
+        {
+            AppDialog.ShowWarning("تعديل المستخدمين متاح لمدير النظام فقط.", "صلاحية غير كافية");
+            return;
+        }
+        if (SelectedAppUser == null) return;
+
+        var newName = EditUsername.Trim();
+        if (string.IsNullOrWhiteSpace(newName))
+        {
+            AppDialog.ShowWarning("يرجى إدخال اسم المستخدم.");
+            return;
+        }
+
+        var duplicate = _db.AppUsers.Any(u => u.Username.ToLower() == newName.ToLower() && u.Id != SelectedAppUser.Id);
+        if (duplicate)
+        {
+            AppDialog.ShowWarning($"اسم المستخدم ({newName}) مستخدم بالفعل.", "تكرار");
+            return;
+        }
+
+        var entity = _db.AppUsers.FirstOrDefault(u => u.Id == SelectedAppUser.Id);
+        if (entity == null) return;
+
+        if (entity.Role == UserRole.Admin && EditUserRole != UserRole.Admin)
+        {
+            int adminCount = _db.AppUsers.Count(u => u.Role == UserRole.Admin);
+            if (adminCount <= 1)
+            {
+                AppDialog.ShowWarning("لا يمكن تغيير صلاحية المدير الوحيد في النظام.");
+                return;
+            }
+        }
+
+        var oldName = entity.Username;
+        entity.Username = newName;
+        entity.Role = EditUserRole;
+        bool passChanged = !string.IsNullOrWhiteSpace(EditNewPassword);
+        if (passChanged)
+            entity.PasswordHash = AuthService.HashPassword(EditNewPassword);
+
+        _db.AuditLogs.Add(new AuditLog
+        {
+            Username = _auth.CurrentUsername,
+            Action = "تعديل بيانات مستخدم",
+            Details = $"المستخدم: {oldName} -> {entity.Username} | الصلاحية: {entity.Role}" + (passChanged ? " | تم تغيير كلمة المرور" : "")
+        });
+        _db.SaveChanges();
+
+        _auth.RefreshCurrentUser(entity);
+        EditNewPassword = string.Empty;
+        _setStatus($"تم تحديث بيانات المستخدم: {entity.Username}");
+        LoadUsers();
+        LoadAuditLogs();
+    }
+
+    private void AddNewUser()
+    {
+        if (!_auth.IsAdmin)
+        {
+            AppDialog.ShowWarning("إضافة مستخدمين متاحة لمدير النظام فقط.", "صلاحية غير كافية");
+            return;
+        }
+
+        var newName = EditUsername.Trim();
+        if (string.IsNullOrWhiteSpace(newName) || string.IsNullOrWhiteSpace(EditNewPassword))
+        {
+            AppDialog.ShowWarning("يرجى إدخال اسم المستخدم وكلمة المرور الجديدة لإضافة مستخدم.");
+            return;
+        }
+
+        if (_db.AppUsers.Any(u => u.Username.ToLower() == newName.ToLower()))
+        {
+            AppDialog.ShowWarning($"اسم المستخدم ({newName}) مسجل بالفعل.", "تكرار");
+            return;
+        }
+
+        var user = new AppUser
+        {
+            Username = newName,
+            PasswordHash = AuthService.HashPassword(EditNewPassword),
+            Role = EditUserRole
+        };
+        _db.AppUsers.Add(user);
+        _db.AuditLogs.Add(new AuditLog
+        {
+            Username = _auth.CurrentUsername,
+            Action = "إضافة مستخدم جديد",
+            Details = $"{user.Username} ({user.Role})"
+        });
+        _db.SaveChanges();
+
+        EditNewPassword = string.Empty;
+        _setStatus($"تم إضافة المستخدم الجديد: {user.Username}");
+        LoadUsers();
+        LoadAuditLogs();
+    }
+
+    private void FactoryReset()
+    {
+        if (!_auth.IsAdmin)
+        {
+            AppDialog.ShowWarning("ضبط المصنع متاح لمدير النظام فقط.", "صلاحية غير كافية");
+            return;
+        }
+
+        if (!AppDialog.Confirm(
+            "تحذير: سيؤدي ضبط المصنع إلى حذف جميع الموظفين وسجلات البصمة والحضور والإجازات وإرجاع الإعدادات والورديات والمستخدمين إلى الوضع الافتراضي.\n\nسيتم أخذ نسخة احتياطية أمان تلقائياً قبل التنفيذ. هل أنت متأكد؟",
+            "تأكيد ضبط المصنع",
+            isDanger: true))
+            return;
+
+        try
+        {
+            var folder = string.IsNullOrWhiteSpace(BackupFolderPath) ? AppPaths.BackupsFolder : BackupFolderPath;
+            _backupService.CreateBackup(folder);
+        }
+        catch { }
+
+        _db.DailyAttendances.RemoveRange(_db.DailyAttendances);
+        _db.RawPunchLogs.RemoveRange(_db.RawPunchLogs);
+        _db.LeaveRecords.RemoveRange(_db.LeaveRecords);
+        _db.SalaryAdjustments.RemoveRange(_db.SalaryAdjustments);
+        _db.OfficialHolidays.RemoveRange(_db.OfficialHolidays);
+        _db.ImportBatches.RemoveRange(_db.ImportBatches);
+        _db.Employees.RemoveRange(_db.Employees);
+        _db.AuditLogs.RemoveRange(_db.AuditLogs);
+        _db.Shifts.RemoveRange(_db.Shifts);
+        _db.PayrollPolicies.RemoveRange(_db.PayrollPolicies);
+        _db.CompanySettings.RemoveRange(_db.CompanySettings);
+        _db.AppUsers.RemoveRange(_db.AppUsers);
+        _db.SaveChanges();
+
+        _db.Shifts.Add(new Shift { Name = "الوردية الرئيسية (12 ظهراً - 10 مساءً)" });
+        _db.PayrollPolicies.Add(new PayrollPolicy { Name = "اللائحة الافتراضية" });
+        _db.CompanySettings.Add(new CompanySettings { CompanyName = "شركتي" });
+        var adminUser = new AppUser
+        {
+            Username = "admin",
+            PasswordHash = AuthService.HashPassword("admin123"),
+            Role = UserRole.Admin
+        };
+        _db.AppUsers.AddRange(
+            adminUser,
+            new AppUser
+            {
+                Username = "user",
+                PasswordHash = AuthService.HashPassword("1234"),
+                Role = UserRole.User
+            });
+        _db.SaveChanges();
+
+        _auth.Login("admin", "admin123");
+        _onFactoryReset?.Invoke();
+        LoadData();
+        AppDialog.ShowSuccess("تم تنفيذ ضبط المصنع بنجاح وإعادة البيانات للوضع الافتراضي (حساب المدير: admin / admin123).", "تم ضبط المصنع");
+        _setStatus("تم تنفيذ ضبط المصنع بنجاح.");
+    }
+}

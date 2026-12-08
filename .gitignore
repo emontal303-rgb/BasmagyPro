@@ -1,0 +1,26 @@
+# Build artifacts
+[Bb]in/
+[Oo]bj/
+publish/
+Release/
+*.exe
+*.dll
+*.pdb
+
+# Visual Studio / IDE
+.vs/
+.vscode/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# SQLite / runtime data
+*.db
+*.db-wal
+*.db-shm
+
+# Logs & temp
+*.log
+Thumbs.db
+.DS_Store

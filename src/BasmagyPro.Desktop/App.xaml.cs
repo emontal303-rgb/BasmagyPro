@@ -1,0 +1,205 @@
+using System.IO;
+using System.Windows;
+using BasmagyPro.Application.Services;
+using BasmagyPro.Desktop.Services;
+using BasmagyPro.Desktop.ViewModels;
+using BasmagyPro.Desktop.Views;
+using BasmagyPro.DeviceIntegration.Exporters;
+using BasmagyPro.DeviceIntegration.Parsers;
+using BasmagyPro.Domain.Entities;
+using BasmagyPro.Domain.Enums;
+using BasmagyPro.Infrastructure.Backup;
+using BasmagyPro.Infrastructure.Export;
+using BasmagyPro.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace BasmagyPro.Desktop;
+
+public partial class App : System.Windows.Application
+{
+    public IServiceProvider Services { get; private set; } = null!;
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        DispatcherUnhandledException += (_, args) =>
+        {
+            AppDialog.ShowError($"حدث خطأ غير متوقع:\n{args.Exception.Message}");
+            args.Handled = true;
+        };
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        AppPaths.EnsureDirectoriesExist();
+
+        var services = new ServiceCollection();
+        services.AddDbContext<BasmagyDbContext>(opt =>
+            opt.UseSqlite($"Data Source={AppPaths.DatabasePath}"));
+
+        services.AddSingleton<ZkAttLogParser>();
+        services.AddSingleton<ZkUserDatExporter>();
+        services.AddSingleton<AttendanceEngine>();
+        services.AddSingleton<PayrollEngine>();
+        services.AddSingleton<SqliteBackupService>();
+        services.AddSingleton<CacheService>();
+        services.AddSingleton<ExcelReportService>();
+        services.AddSingleton<PdfReportService>();
+        services.AddSingleton<AuthService>();
+        services.AddTransient<MainViewModel>();
+        services.AddTransient<MainWindow>();
+
+        Services = services.BuildServiceProvider();
+
+        using (var scope = Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<BasmagyDbContext>();
+            db.Database.EnsureCreated();
+            EnsureSchemaUpToDate(db);
+            SeedDefaults(db);
+        }
+
+        // تنظيف الكاش تلقائياً مرة واحدة يومياً
+        Services.GetRequiredService<CacheService>().RunDailyCleanupIfNeeded();
+
+        var auth = Services.GetRequiredService<AuthService>();
+        var login = new LoginWindow(auth);
+        if (login.ShowDialog() != true)
+        {
+            Shutdown();
+            return;
+        }
+
+        var mainWindow = Services.GetRequiredService<MainWindow>();
+        MainWindow = mainWindow;
+        ShutdownMode = ShutdownMode.OnMainWindowClose;
+        mainWindow.Show();
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        try
+        {
+            if (Services != null)
+            {
+                var db = Services.GetRequiredService<BasmagyDbContext>();
+                var settings = db.CompanySettings.AsNoTracking().FirstOrDefault();
+                if (settings is { AutoBackupOnExit: true })
+                {
+                    var backupService = Services.GetRequiredService<SqliteBackupService>();
+                    var folder = string.IsNullOrWhiteSpace(settings.BackupFolderPath)
+                        ? AppPaths.BackupsFolder
+                        : settings.BackupFolderPath;
+                    backupService.CreateBackup(folder);
+
+                    var maxKeep = Math.Max(1, settings.MaxBackupsToKeep);
+                    if (Directory.Exists(folder))
+                    {
+                        var oldFiles = new DirectoryInfo(folder)
+                            .GetFiles("BasmagyPro_Backup_*.db")
+                            .OrderByDescending(f => f.CreationTime)
+                            .Skip(maxKeep);
+                        foreach (var f in oldFiles)
+                        {
+                            try { f.Delete(); } catch { }
+                        }
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // تجاهل أخطاء النسخ الاحتياطي عند الإغلاق حتى لا تمنع إغلاق التطبيق
+        }
+
+        base.OnExit(e);
+    }
+
+    private static void EnsureSchemaUpToDate(BasmagyDbContext db)
+    {
+        db.Database.ExecuteSqlRaw(@"
+            PRAGMA journal_mode=WAL;
+            PRAGMA synchronous=NORMAL;
+            PRAGMA temp_store=MEMORY;
+            PRAGMA cache_size=-20000;
+            CREATE INDEX IF NOT EXISTS IX_RawPunchLogs_Timestamp ON RawPunchLogs(Timestamp);
+            CREATE INDEX IF NOT EXISTS IX_DailyAttendances_WorkDate ON DailyAttendances(WorkDate);
+            CREATE TABLE IF NOT EXISTS OfficialHolidays (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                Date TEXT NOT NULL UNIQUE,
+                Name TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS SalaryAdjustments (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                EmployeeId INTEGER NOT NULL,
+                Date TEXT NOT NULL,
+                Type INTEGER NOT NULL,
+                Amount TEXT NOT NULL,
+                Notes TEXT NOT NULL
+            );");
+
+        TryAddColumn(db, "PayrollPolicies", "SalaryPeriod", "INTEGER NOT NULL DEFAULT 1");
+        TryAddColumn(db, "PayrollPolicies", "CalculationMethod", "INTEGER NOT NULL DEFAULT 1");
+        TryAddColumn(db, "PayrollPolicies", "WorkingDaysPerPeriod", "INTEGER NOT NULL DEFAULT 26");
+        TryAddColumn(db, "PayrollPolicies", "LateSlabsJson", "TEXT NULL");
+        TryAddColumn(db, "CompanySettings", "UiScale", "REAL NOT NULL DEFAULT 1.0");
+    }
+
+    private static void TryAddColumn(BasmagyDbContext db, string table, string column, string definition)
+    {
+        var conn = db.Database.GetDbConnection();
+        var shouldClose = conn.State != System.Data.ConnectionState.Open;
+        if (shouldClose) conn.Open();
+        try
+        {
+            using var checkCmd = conn.CreateCommand();
+            checkCmd.CommandText = $"PRAGMA table_info({table});";
+            using var reader = checkCmd.ExecuteReader();
+            while (reader.Read())
+            {
+                if (string.Equals(reader["name"]?.ToString(), column, StringComparison.OrdinalIgnoreCase))
+                    return;
+            }
+        }
+        finally
+        {
+            if (shouldClose) conn.Close();
+        }
+
+        db.Database.ExecuteSqlRaw($"ALTER TABLE {table} ADD COLUMN {column} {definition};");
+    }
+
+    private static void SeedDefaults(BasmagyDbContext db)
+    {
+        if (!db.Shifts.Any())
+        {
+            db.Shifts.Add(new Shift { Name = "الوردية الرئيسية (12 ظهراً - 10 مساءً)" });
+            db.SaveChanges();
+        }
+        if (!db.PayrollPolicies.Any())
+        {
+            db.PayrollPolicies.Add(new PayrollPolicy { Name = "اللائحة الافتراضية" });
+            db.SaveChanges();
+        }
+        if (!db.CompanySettings.Any())
+        {
+            db.CompanySettings.Add(new CompanySettings { CompanyName = "شركتي" });
+            db.SaveChanges();
+        }
+        if (!db.AppUsers.Any())
+        {
+            db.AppUsers.AddRange(
+                new AppUser
+                {
+                    Username = "admin",
+                    PasswordHash = AuthService.HashPassword("admin123"),
+                    Role = UserRole.Admin
+                },
+                new AppUser
+                {
+                    Username = "user",
+                    PasswordHash = AuthService.HashPassword("1234"),
+                    Role = UserRole.User
+                });
+            db.SaveChanges();
+        }
+    }
+}

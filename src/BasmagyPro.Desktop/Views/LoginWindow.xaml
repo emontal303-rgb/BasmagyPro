@@ -1,0 +1,79 @@
+<Window x:Class="BasmagyPro.Desktop.Views.LoginWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="تسجيل الدخول — Basmagy Pro"
+        Width="440" SizeToContent="Height"
+        Icon="pack://application:,,,/Resources/Icons/app_icon.ico"
+        FlowDirection="RightToLeft" FontFamily="{StaticResource CairoFont}"
+        WindowStartupLocation="CenterScreen" ResizeMode="NoResize"
+        Background="#F1F5F9">
+    <Border Margin="18,16,18,18" CornerRadius="16" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" Effect="{StaticResource CardShadow}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- الترويسة المتدرجة مع الشعار -->
+            <Border Grid.Row="0" CornerRadius="16,16,0,0" Padding="24,22">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#0F172A" Offset="0"/>
+                        <GradientStop Color="#1E3A8A" Offset="1"/>
+                    </LinearGradientBrush>
+                </Border.Background>
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                    <Image Source="pack://application:,,,/Resources/Icons/app_logo.png" Width="74" Height="74"
+                           HorizontalAlignment="Center" Margin="0,0,0,10" RenderOptions.BitmapScalingMode="HighQuality">
+                        <Image.Effect>
+                            <DropShadowEffect BlurRadius="16" ShadowDepth="0" Opacity="0.45" Color="#38BDF8"/>
+                        </Image.Effect>
+                    </Image>
+                    <TextBlock Text="Basmagy Pro" FontSize="22" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center"/>
+                    <TextBlock Text="نظام إدارة البصمة والحضور والرواتب" FontSize="12" Foreground="#93C5FD" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                </StackPanel>
+            </Border>
+
+            <!-- نموذج تسجيل الدخول -->
+            <StackPanel Grid.Row="1" Margin="26,20,26,22">
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
+                    <TextBlock Text="&#xE77B;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="{StaticResource AccentBlue}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <TextBlock Text="اسم المستخدم" Style="{StaticResource FieldLabelStyle}" Margin="0"/>
+                </StackPanel>
+                <TextBox x:Name="UsernameBox" Text="admin" Style="{StaticResource InputBoxStyle}" Height="38" Padding="10,4"
+                         VerticalContentAlignment="Center" Margin="0,0,0,12"/>
+
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
+                    <TextBlock Text="&#xE72E;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="{StaticResource AccentBlue}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <TextBlock Text="كلمة المرور" Style="{StaticResource FieldLabelStyle}" Margin="0"/>
+                </StackPanel>
+                <Border BorderBrush="{StaticResource BorderGray}" BorderThickness="1" CornerRadius="6" Background="White" Height="38" Margin="0,0,0,14">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="38"/>
+                        </Grid.ColumnDefinitions>
+                        <PasswordBox Grid.Column="0" x:Name="PasswordBox" Padding="10,4" FontSize="13" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center"/>
+                        <TextBox Grid.Column="0" x:Name="VisiblePasswordBox" Padding="10,4" FontSize="13" BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center" Visibility="Collapsed"/>
+                        <Button Grid.Column="1" x:Name="ToggleEyeBtn" Click="TogglePassword_Click" Background="Transparent" BorderThickness="0" Cursor="Hand"
+                                ToolTip="إظهار / إخفاء كلمة المرور" Focusable="False">
+                            <TextBlock x:Name="EyeIcon" Text="&#xE7B3;" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="{StaticResource TextMuted}"/>
+                        </Button>
+                    </Grid>
+                </Border>
+
+                <TextBlock x:Name="ErrorText" Foreground="{StaticResource DangerRed}" FontSize="12" Margin="0,0,0,10" Visibility="Collapsed"/>
+
+                <Button Click="Login_Click" IsDefault="True" Style="{StaticResource PrimaryButtonStyle}" Height="42" Padding="16,6" FontSize="14">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE8FB;" FontFamily="Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBlock Text="دخول للنظام" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+
+                <TextBlock Text="تم التصميم والتطوير بواسطة أيمن حافظ"
+                           FontSize="11" Foreground="{StaticResource TextMuted}" HorizontalAlignment="Center" Margin="0,14,0,0"/>
+            </StackPanel>
+        </Grid>
+    </Border>
+</Window>

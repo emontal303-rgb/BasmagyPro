@@ -1,0 +1,311 @@
+<UserControl x:Class="BasmagyPro.Desktop.Views.SettingsAndBackupView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <DockPanel Grid.Row="0" Margin="0,0,0,14">
+            <TextBlock Text="الإعدادات والنسخ الاحتياطي والأمان" FontSize="22" FontWeight="Bold" Foreground="{StaticResource TextDark}" DockPanel.Dock="Left"/>
+            <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right">
+                <Border Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="8" Padding="12,5" Margin="0,0,8,0">
+                    <TextBlock Text="{Binding CurrentUserDisplay}" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{StaticResource PrimaryNavy}" FontSize="12"/>
+                </Border>
+                <Button Content="تغيير المستخدم" Command="{Binding SwitchUserCommand}" Style="{StaticResource SecondaryButtonStyle}"/>
+            </StackPanel>
+        </DockPanel>
+
+        <TabControl Grid.Row="1" Background="Transparent" BorderThickness="0">
+            <!-- التبويب 1: إعدادات الشركة فقط -->
+            <TabItem Header="إعدادات الشركة" Padding="16,8" FontSize="13" FontWeight="SemiBold">
+                <Border Style="{StaticResource CardBorderStyle}" Padding="24" Margin="0,10,0,0">
+                    <StackPanel MaxWidth="620" HorizontalAlignment="Left">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+                            <Border Background="#EFF6FF" CornerRadius="8" Width="36" Height="36" Margin="0,0,10,0">
+                                <TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="17" Foreground="{StaticResource AccentBlue}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="إعدادات الشركة والشعار" FontSize="16" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}"/>
+                                <TextBlock Text="تظهر بيانات الشركة وشعارها في تقارير الرواتب والحضور المصدرة" FontSize="12" Foreground="{StaticResource TextMuted}"/>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <TextBlock Text="اسم الشركة (يظهر في التقارير)" Style="{StaticResource FieldLabelStyle}"/>
+                        <TextBox Text="{Binding CompanyName}" Style="{StaticResource InputBoxStyle}" Margin="0,0,0,12"/>
+
+                        <TextBlock Text="شعار الشركة" Style="{StaticResource FieldLabelStyle}"/>
+                        <DockPanel Margin="0,0,0,16">
+                            <Button Content="استعراض" Command="{Binding BrowseLogoCommand}" Style="{StaticResource SecondaryButtonStyle}" DockPanel.Dock="Right" Margin="8,0,0,0"/>
+                            <TextBox Text="{Binding LogoPath}" Style="{StaticResource InputBoxStyle}"/>
+                        </DockPanel>
+
+                        <!-- التحكم في حجم الخط وعرض البرنامج -->
+                        <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,0,18">
+                            <DockPanel>
+                                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,16,0">
+                                    <Border Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="8" Width="34" Height="34" Margin="0,0,10,0">
+                                        <TextBlock Text="&#xE8D2;" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="{StaticResource AccentBlue}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="حجم خط وعرض البرنامج" FontSize="13.5" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}"/>
+                                        <TextBlock Text="تفاعل فوري (3 درجات تكبير / 3 درجات تصغير)" FontSize="11" Foreground="{StaticResource TextMuted}"/>
+                                    </StackPanel>
+                                </StackPanel>
+
+                                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <!-- وحدة التحكم الموحدة: تصغير | النسبة | تكبير -->
+                                    <Border Background="White" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8" Height="36" Margin="0,0,8,0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button Command="{Binding ZoomOutCommand}" IsEnabled="{Binding CanZoomOut}"
+                                                    ToolTip="تصغير خط وعرض البرنامج" Width="38" Background="Transparent" BorderThickness="0"
+                                                    Foreground="{StaticResource PrimaryNavy}" FontSize="15" FontWeight="Bold" Cursor="Hand">
+                                                <TextBlock Text="&#xE949;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                            </Button>
+
+                                            <Border Width="1" Background="#E2E8F0" Margin="0,6"/>
+
+                                            <Border Background="#F8FAFC" Padding="14,0" MinWidth="112">
+                                                <TextBlock Text="{Binding UiScaleDisplay}" FontSize="12" FontWeight="Bold"
+                                                           Foreground="{StaticResource AccentBlue}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                            </Border>
+
+                                            <Border Width="1" Background="#E2E8F0" Margin="0,6"/>
+
+                                            <Button Command="{Binding ZoomInCommand}" IsEnabled="{Binding CanZoomIn}"
+                                                    ToolTip="تكبير خط وعرض البرنامج" Width="38" Background="Transparent" BorderThickness="0"
+                                                    Foreground="{StaticResource AccentBlue}" FontSize="15" FontWeight="Bold" Cursor="Hand">
+                                                <TextBlock Text="&#xE948;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                            </Button>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Button Command="{Binding ResetZoomCommand}" IsEnabled="{Binding IsNotDefaultZoom}"
+                                            Style="{StaticResource SecondaryButtonStyle}" Height="36" Padding="12,0"
+                                            ToolTip="العودة للحجم الافتراضي (100%)">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE72C;" FontFamily="Segoe MDL2 Assets" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                            <TextBlock Text="افتراضي" FontSize="12" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <Button Content="حفظ إعدادات الشركة" Command="{Binding SaveSettingsCommand}" IsEnabled="{Binding IsAdmin}"
+                                Style="{StaticResource SuccessButtonStyle}" HorizontalAlignment="Left" Padding="20,6"/>
+                    </StackPanel>
+                </Border>
+            </TabItem>
+
+            <!-- التبويب 2: مركز الاستعادة وإدارة النسخ والنظام -->
+            <TabItem Header="مركز الاستعادة وإدارة النسخ" Padding="16,8" FontSize="13" FontWeight="SemiBold">
+                <Grid Margin="0,10,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- بطاقة الأقسام المنظمة للنسخ الاحتياطي والكاش وضبط المصنع -->
+                    <Border Grid.Row="0" Style="{StaticResource CardBorderStyle}" Padding="16" Margin="0,0,0,12">
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1.45*"/>
+                                    <ColumnDefinition Width="1*"/>
+                                    <ColumnDefinition Width="0.85*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <!-- القسم 1: النسخ الاحتياطي -->
+                                <Border Grid.Column="0" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,10,0">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                            <TextBlock Text="&#xE74E;" FontFamily="Segoe MDL2 Assets" FontSize="14" Foreground="{StaticResource AccentBlue}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                            <TextBlock Text="النسخ الاحتياطي" FontSize="13.5" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <WrapPanel>
+                                            <Button Content="نسخة احتياطية الآن" Command="{Binding CreateBackupNowCommand}" Style="{StaticResource PrimaryButtonStyle}" Margin="0,0,8,4"/>
+                                            <Button Content="حفظ نسخة في مسار محدد" Command="{Binding SaveBackupToCustomPathCommand}" Style="{StaticResource SuccessButtonStyle}" Margin="0,0,0,4"/>
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- القسم 2: تنظيف وصيانة الكاش -->
+                                <Border Grid.Column="1" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,10,0">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                            <TextBlock Text="&#xE74D;" FontFamily="Segoe MDL2 Assets" FontSize="14" Foreground="#475569" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                            <TextBlock Text="صيانة وتنظيف الكاش" FontSize="13.5" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding LastCacheCleanupText}" FontSize="11" Foreground="{StaticResource TextMuted}" Margin="0,0,0,6" TextTrimming="CharacterEllipsis"/>
+                                        <Button Content="تنظيف الكاش الآن" Command="{Binding CleanCacheNowCommand}" Style="{StaticResource SecondaryButtonStyle}" HorizontalAlignment="Left"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- القسم 3: ضبط المصنع -->
+                                <Border Grid.Column="2" Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1" CornerRadius="10" Padding="12">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                            <TextBlock Text="&#xE777;" FontFamily="Segoe MDL2 Assets" FontSize="14" Foreground="#DC2626" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                            <TextBlock Text="ضبط المصنع" FontSize="13.5" FontWeight="Bold" Foreground="#991B1B" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <TextBlock Text="إعادة تهيئة البيانات للافتراضي" FontSize="11" Foreground="#B91C1C" Margin="0,0,0,6"/>
+                                        <Button Content="ضبط المصنع" Command="{Binding FactoryResetCommand}" IsEnabled="{Binding IsAdmin}" Style="{StaticResource DangerButtonStyle}" HorizontalAlignment="Left"/>
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+
+                            <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="14,12" Margin="0,12,0,0">
+                                <StackPanel>
+                                    <DockPanel>
+                                        <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,12,0">
+                                            <Border Background="#EFF6FF" CornerRadius="6" Width="30" Height="30" Margin="0,0,8,0">
+                                                <TextBlock Text="&#xE8B7;" FontFamily="Segoe MDL2 Assets" FontSize="14" Foreground="{StaticResource AccentBlue}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock Text="المجلد الرئيسي لحفظ النسخ الاحتياطية" FontSize="12.5" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}"/>
+                                                <TextBlock Text="يُحفظ فيه النسخ التلقائي والفوري وتُعرض منه القائمة أدناه" FontSize="11" Foreground="{StaticResource TextMuted}"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                        <Button Content="اختيار مجلد" Command="{Binding BrowseBackupFolderCommand}" IsEnabled="{Binding IsAdmin}"
+                                                Style="{StaticResource SecondaryButtonStyle}" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                        <TextBox Text="{Binding BackupFolderPath}" IsReadOnly="True" Style="{StaticResource InputBoxStyle}" VerticalAlignment="Center"/>
+                                    </DockPanel>
+
+                                    <Border Height="1" Background="#E2E8F0" Margin="0,10"/>
+
+                                    <DockPanel>
+                                        <Button Content="حفظ إعدادات النسخ" Command="{Binding SaveBackupSettingsCommand}" IsEnabled="{Binding IsAdmin}"
+                                                Style="{StaticResource SuccessButtonStyle}" DockPanel.Dock="Right" VerticalAlignment="Center" Padding="14,6"/>
+                                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <CheckBox Content="إنشاء نسخة احتياطية تلقائياً عند إغلاق البرنامج"
+                                                      IsChecked="{Binding AutoBackupOnExit}" IsEnabled="{Binding IsAdmin}"
+                                                      FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource PrimaryNavy}"
+                                                      VerticalAlignment="Center" Margin="0,0,18,0"/>
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock Text="الحد الأقصى للنسخ المحفوظة عند الإغلاق:" FontSize="12.5" Foreground="{StaticResource TextDark}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                <TextBox Text="{Binding MaxBackupsToKeep}" IsEnabled="{Binding IsAdmin}" Width="64" Style="{StaticResource InputBoxStyle}" VerticalAlignment="Center" HorizontalContentAlignment="Center"/>
+                                            </StackPanel>
+                                        </WrapPanel>
+                                    </DockPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- جدول النسخ الاحتياطية -->
+                    <Border Grid.Row="1" Style="{StaticResource CardBorderStyle}" Padding="16">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+
+                            <DockPanel Grid.Row="0" Margin="0,0,0,12">
+                                <TextBlock Text="النسخ الاحتياطية المتاحة" FontSize="15" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}" VerticalAlignment="Center" DockPanel.Dock="Left"/>
+                                <WrapPanel DockPanel.Dock="Right" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <Button Content="تحديث القائمة" Command="{Binding RefreshBackupsCommand}" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0"/>
+                                    <Button Content="استعادة آمنة" Command="{Binding RestoreBackupCommand}" IsEnabled="{Binding IsAdmin}" Style="{StaticResource PrimaryButtonStyle}" Margin="0,0,8,0"/>
+                                    <Button Content="حذف المحدد" Command="{Binding DeleteSelectedBackupsCommand}" IsEnabled="{Binding IsAdmin}" Style="{StaticResource DangerButtonStyle}" Margin="0,0,12,0"/>
+
+                                    <TextBlock Text="عدد للحذف (الأقدم):" VerticalAlignment="Center" Margin="0,0,6,0" FontSize="12"/>
+                                    <TextBox Text="{Binding BackupsToDeleteCount}" Width="55" Style="{StaticResource InputBoxStyle}" Margin="0,0,6,0"/>
+                                    <Button Content="حذف الأقدم" Command="{Binding DeleteOldestCountCommand}" IsEnabled="{Binding IsAdmin}" Style="{StaticResource WarningButtonStyle}"/>
+                                </WrapPanel>
+                            </DockPanel>
+
+                            <DataGrid Grid.Row="1" ItemsSource="{Binding AvailableBackups}" SelectedItem="{Binding SelectedBackup}"
+                                      AutoGenerateColumns="False" CanUserAddRows="False">
+                                <DataGrid.Columns>
+                                    <DataGridTemplateColumn Header="تحديد" Width="60">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                          HorizontalAlignment="Center" VerticalAlignment="Center" Cursor="Hand"/>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTextColumn Header="اسم الملف" Binding="{Binding FileName}" IsReadOnly="True" Width="*"/>
+                                    <DataGridTextColumn Header="التاريخ" Binding="{Binding CreatedAt, StringFormat=yyyy-MM-dd HH:mm}" IsReadOnly="True" Width="150"/>
+                                    <DataGridTextColumn Header="الحجم" Binding="{Binding SizeFormatted}" IsReadOnly="True" Width="90"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </TabItem>
+
+            <!-- التبويب 3: إدارة المستخدمين وكلمات المرور وسجل المراجعة -->
+            <TabItem Header="المستخدمون وكلمات المرور" Padding="16,8" FontSize="13" FontWeight="SemiBold">
+                <Grid Margin="0,10,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="420"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- تعديل / إضافة مستخدم -->
+                    <Border Grid.Column="0" Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,0,14,0">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                <Border Background="#EFF6FF" CornerRadius="8" Width="32" Height="32" Margin="0,0,8,0">
+                                    <TextBlock Text="&#xE77B;" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="{StaticResource AccentBlue}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <TextBlock Text="إدارة حسابات الدخول" FontSize="16" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}" VerticalAlignment="Center"/>
+                            </StackPanel>
+
+                            <DataGrid ItemsSource="{Binding AppUsers}" SelectedItem="{Binding SelectedAppUser}"
+                                      AutoGenerateColumns="False" IsReadOnly="True" Height="150" Margin="0,0,0,14" CanUserAddRows="False">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="اسم المستخدم" Binding="{Binding Username}" Width="*"/>
+                                    <DataGridTextColumn Header="الصلاحية" Binding="{Binding Role, Converter={StaticResource ArabicEnumConverter}}" Width="120"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+
+                            <TextBlock Text="اسم المستخدم *" Style="{StaticResource FieldLabelStyle}"/>
+                            <TextBox Text="{Binding EditUsername}" Style="{StaticResource InputBoxStyle}" Margin="0,0,0,10"/>
+
+                            <TextBlock Text="كلمة المرور الجديدة (اتركها فارغة للإبقاء على الحالية عند التعديل)" Style="{StaticResource FieldLabelStyle}"/>
+                            <TextBox Text="{Binding EditNewPassword}" Style="{StaticResource InputBoxStyle}" Margin="0,0,0,10"/>
+
+                            <TextBlock Text="الصلاحية" Style="{StaticResource FieldLabelStyle}"/>
+                            <ComboBox ItemsSource="{Binding UserRoles}" SelectedItem="{Binding EditUserRole}" Style="{StaticResource InputComboStyle}" Margin="0,0,0,16">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding Converter={StaticResource ArabicEnumConverter}}"/>
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+
+                            <StackPanel Orientation="Horizontal">
+                                <Button Content="حفظ تعديل المستخدم" Command="{Binding SaveUserChangesCommand}" IsEnabled="{Binding IsAdmin}"
+                                        Style="{StaticResource SuccessButtonStyle}" Margin="0,0,8,0"/>
+                                <Button Content="إضافة كمستخدم جديد" Command="{Binding AddNewUserCommand}" IsEnabled="{Binding IsAdmin}"
+                                        Style="{StaticResource PrimaryButtonStyle}"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- سجل المراجعة -->
+                    <Border Grid.Column="1" Style="{StaticResource CardBorderStyle}" Padding="18">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" Text="سجل المراجعة (Audit Logs)" FontSize="16" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}" Margin="0,0,0,10"/>
+                            <DataGrid Grid.Row="1" ItemsSource="{Binding RecentAuditLogs}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="الوقت" Binding="{Binding CreatedAt, StringFormat=yyyy-MM-dd HH:mm}" Width="125"/>
+                                    <DataGridTextColumn Header="المستخدم" Binding="{Binding Username}" Width="85"/>
+                                    <DataGridTextColumn Header="الإجراء" Binding="{Binding Action}" Width="140"/>
+                                    <DataGridTextColumn Header="التفاصيل" Binding="{Binding Details}" Width="*"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </TabItem>
+        </TabControl>
+    </Grid>
+</UserControl>

@@ -1,0 +1,42 @@
+<Window x:Class="BasmagyPro.Desktop.Views.ModernMessageDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="440" SizeToContent="Height"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
+        FlowDirection="RightToLeft" FontFamily="{StaticResource CairoFont}">
+    <Border Margin="14" CornerRadius="14" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" Effect="{StaticResource CardShadow}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- شريط العنوان -->
+            <Border Grid.Row="0" x:Name="HeaderBorder" Background="#F8FAFC" CornerRadius="14,14,0,0" Padding="18,12"
+                    BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" MouseLeftButtonDown="Header_MouseDown">
+                <DockPanel>
+                    <Border x:Name="IconBadge" Width="32" Height="32" CornerRadius="8" Background="#EFF6FF" DockPanel.Dock="Left" Margin="0,0,10,0">
+                        <TextBlock x:Name="IconGlyph" Text="&#xE946;" FontFamily="Segoe MDL2 Assets" FontSize="16"
+                                   Foreground="#2563EB" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <TextBlock x:Name="TitleText" Text="تنبيه" FontSize="15" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}" VerticalAlignment="Center"/>
+                </DockPanel>
+            </Border>
+
+            <!-- نص الرسالة -->
+            <TextBlock Grid.Row="1" x:Name="MessageText" Margin="20,18,20,18" FontSize="13.5" LineHeight="22"
+                       Foreground="{StaticResource TextDark}" TextWrapping="Wrap"/>
+
+            <!-- الأزرار -->
+            <Border Grid.Row="2" Background="#F8FAFC" CornerRadius="0,0,14,14" Padding="18,12" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button x:Name="CancelBtn" Content="إلغاء" Click="Cancel_Click" Style="{StaticResource SecondaryButtonStyle}"
+                            MinWidth="85" Margin="0,0,8,0" Visibility="Collapsed"/>
+                    <Button x:Name="OkBtn" Content="موافق" Click="Ok_Click" IsDefault="True" Style="{StaticResource PrimaryButtonStyle}" MinWidth="95"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Border>
+</Window>
