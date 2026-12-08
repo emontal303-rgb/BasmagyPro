@@ -857,19 +857,11 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
         var target = GetTargetRecordsForExportOrPrint();
         if (target.Count == 0) return;
 
-        var dlg = new PrintDialog();
-        if (dlg.ShowDialog() != true) return;
-
         var (companyName, _) = GetCompanyInfo();
         var scopeTitle = BuildReportScopeTitle(target);
         var doc = BuildAttendancePrintDocument(target, companyName, scopeTitle);
-        doc.PageWidth = dlg.PrintableAreaWidth;
-        doc.PageHeight = dlg.PrintableAreaHeight;
-        doc.ColumnWidth = dlg.PrintableAreaWidth;
-        doc.PagePadding = new Thickness(28);
-
-        dlg.PrintDocument(((IDocumentPaginatorSource)doc).DocumentPaginator, "سجل الحضور والانصراف");
-        _setStatus($"تم إرسال {target.Count} سجل حضور للطباعة.");
+        PrintPreviewDialog.ShowPreview(doc, "سجل الحضور والانصراف", defaultLandscape: true);
+        _setStatus($"تم فتح معاينة طباعة سجل الحضور ({target.Count} سجل).");
     }
 
     private static FlowDocument BuildAttendancePrintDocument(

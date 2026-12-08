@@ -359,7 +359,7 @@ public class PayrollViewModel : ViewModelBase, IDisposable
             .FirstOrDefault(e => e.Id == row.EmployeeId);
 
         string shiftSummary = emp?.Shift != null
-            ? $"الوردية: {emp.Shift.Name} ({emp.Shift.StartTime:HH\\:mm} - {emp.Shift.EndTime:HH\\:mm})"
+            ? $"الوردية: {emp.Shift.Name} ({emp.Shift.StartTime:hh\\:mm} - {emp.Shift.EndTime:hh\\:mm})"
             : "الوردية: غير محددة";
 
         var attendanceRecords = db.DailyAttendances
@@ -401,21 +401,13 @@ public class PayrollViewModel : ViewModelBase, IDisposable
     {
         if (PayrollRows.Count == 0) return;
 
-        var dlg = new PrintDialog();
-        if (dlg.ShowDialog() != true) return;
-
         using var db = _dbFactory.CreateDbContext();
         var settings = db.CompanySettings.AsNoTracking().FirstOrDefault();
         var companyName = settings?.CompanyName ?? "شركتي";
 
         var doc = BuildPayrollPrintDocument(companyName);
-        doc.PageWidth = dlg.PrintableAreaWidth;
-        doc.PageHeight = dlg.PrintableAreaHeight;
-        doc.ColumnWidth = dlg.PrintableAreaWidth;
-        doc.PagePadding = new Thickness(26);
-
-        dlg.PrintDocument(((IDocumentPaginatorSource)doc).DocumentPaginator, $"كشف الرواتب - {PeriodTitle}");
-        _setStatus($"تم إرسال كشف الرواتب ({PayrollRows.Count} موظف) للطباعة.");
+        PrintPreviewDialog.ShowPreview(doc, $"كشف الرواتب - {PeriodTitle}", defaultLandscape: true);
+        _setStatus($"تم فتح معاينة طباعة كشف الرواتب ({PayrollRows.Count} موظف).");
     }
 
     private FlowDocument BuildPayrollPrintDocument(string companyName)

@@ -149,16 +149,8 @@ public partial class EmployeePayrollDetailsDialog : Window
 
     private void PrintDetails_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new PrintDialog();
-        if (dlg.ShowDialog() != true) return;
-
         var doc = BuildPrintDocument();
-        doc.PageWidth = dlg.PrintableAreaWidth;
-        doc.PageHeight = dlg.PrintableAreaHeight;
-        doc.ColumnWidth = dlg.PrintableAreaWidth;
-        doc.PagePadding = new Thickness(32);
-
-        dlg.PrintDocument(((IDocumentPaginatorSource)doc).DocumentPaginator, $"بيان راتب وحضور - {_summary.ArabicName}");
+        PrintPreviewDialog.ShowPreview(doc, $"بيان راتب وحضور - {_summary.ArabicName}", defaultLandscape: false, owner: this);
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
