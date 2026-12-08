@@ -1,0 +1,158 @@
+using System.Diagnostics;
+using System.IO;
+using System.Net.Http;
+using System.Reflection;
+using System.Text.Json;
+
+namespace BasmagyPro.Desktop.Services;
+
+public class UpdateCheckResult
+{
+    public bool IsUpdateAvailable { get; set; }
+    public string CurrentVersion { get; set; } = string.Empty;
+    public string LatestVersion { get; set; } = string.Empty;
+    public string? DownloadUrl { get; set; }
+    public string? AssetFileName { get; set; }
+    public string? ReleasePageUrl { get; set; }
+    public string? ReleaseNotes { get; set; }
+    public string? ErrorMessage { get; set; }
+}
+
+public class GitHubUpdateService
+{
+    private const string LatestReleaseApiUrl = "https://api.github.com/repos/emontal303-rgb/BasmagyPro/releases/latest";
+
+    private static readonly HttpClient Http = CreateHttpClient();
+
+    private static HttpClient CreateHttpClient()
+    {
+        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("BasmagyPro-Updater/1.0");
+        client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+        return client;
+    }
+
+    public static string GetCurrentVersionString()
+    {
+        var v = Assembly.GetExecutingAssembly().GetName().Version;
+        return v != null ? $"{v.Major}.{v.Minor}.{v.Build}" : "1.0.0";
+    }
+
+    public async Task<UpdateCheckResult> CheckForUpdatesAsync()
+    {
+        string currentStr = GetCurrentVersionString();
+        var currentVer = ParseVersion(currentStr) ?? new Version(1, 0, 0);
+
+        try
+        {
+            using var response = await Http.GetAsync(LatestReleaseApiUrl);
+            if (!response.IsSuccessStatusCode)
+            {
+                return new UpdateCheckResult
+                {
+                    CurrentVersion = currentStr,
+                    ErrorMessage = response.StatusCode == System.Net.HttpStatusCode.NotFound
+                        ? "لا توجد إصدارات منشورة على GitHub بعد."
+                        : $"تعذر الاتصال بـ GitHub (رمز {(int)response.StatusCode})."
+                };
+            }
+
+            var json = await response.Content.ReadAsStringAsync();
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+
+            string tagName = root.TryGetProperty("tag_name", out var tagProp) ? tagProp.GetString() ?? "" : "";
+            string htmlUrl = root.TryGetProperty("html_url", out var urlProp) ? urlProp.GetString() ?? "" : "";
+            string body = root.TryGetProperty("body", out var bodyProp) ? bodyProp.GetString() ?? "" : "";
+
+            var latestVer = ParseVersion(tagName);
+            string latestStr = latestVer != null ? $"{latestVer.Major}.{latestVer.Minor}.{latestVer.Build}" : tagName.TrimStart('v', 'V');
+
+            string? downloadUrl = null;
+            string? assetName = null;
+
+            if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var asset in assets.EnumerateArray())
+                {
+                    var name = asset.TryGetProperty("name", out var n) ? n.GetString() : null;
+                    var dl = asset.TryGetProperty("browser_download_url", out var u) ? u.GetString() : null;
+                    if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(dl))
+                        continue;
+
+                    if (name.Equals("BasmagyPro_Setup.exe", StringComparison.OrdinalIgnoreCase))
+                    {
+                        downloadUrl = dl;
+                        assetName = name;
+                        break;
+                    }
+                    if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && downloadUrl == null)
+                    {
+                        downloadUrl = dl;
+                        assetName = name;
+                    }
+                }
+            }
+
+            bool isNewer = latestVer != null && latestVer > currentVer;
+            return new UpdateCheckResult
+            {
+                IsUpdateAvailable = isNewer,
+                CurrentVersion = currentStr,
+                LatestVersion = latestStr,
+                DownloadUrl = downloadUrl,
+                AssetFileName = assetName,
+                ReleasePageUrl = htmlUrl,
+                ReleaseNotes = body
+            };
+        }
+        catch (Exception ex)
+        {
+            return new UpdateCheckResult
+            {
+                CurrentVersion = currentStr,
+                ErrorMessage = $"تعذر التحقق من التحديثات: {ex.Message}"
+            };
+        }
+    }
+
+    public async Task<bool> DownloadAndInstallAsync(UpdateCheckResult update)
+    {
+        if (string.IsNullOrWhiteSpace(update.DownloadUrl))
+        {
+            if (!string.IsNullOrWhiteSpace(update.ReleasePageUrl))
+                Process.Start(new ProcessStartInfo(update.ReleasePageUrl) { UseShellExecute = true });
+            return false;
+        }
+
+        string fileName = string.IsNullOrWhiteSpace(update.AssetFileName)
+            ? "BasmagyPro_Setup.exe"
+            : update.AssetFileName;
+        string tempPath = Path.Combine(Path.GetTempPath(), $"BasmagyPro_Update_{update.LatestVersion}_{fileName}");
+
+        using (var response = await Http.GetAsync(update.DownloadUrl, HttpCompletionOption.ResponseHeadersRead))
+        {
+            response.EnsureSuccessStatusCode();
+            await using var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None);
+            await response.Content.CopyToAsync(fs);
+        }
+
+        Process.Start(new ProcessStartInfo(tempPath) { UseShellExecute = true });
+        return true;
+    }
+
+    private static Version? ParseVersion(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var clean = raw.Trim().TrimStart('v', 'V');
+        var parts = clean.Split('.', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length >= 3 &&
+            int.TryParse(parts[0], out int maj) &&
+            int.TryParse(parts[1], out int min) &&
+            int.TryParse(parts[2], out int pat))
+        {
+            return new Version(maj, min, pat);
+        }
+        return Version.TryParse(clean, out var parsed) ? parsed : null;
+    }
+}

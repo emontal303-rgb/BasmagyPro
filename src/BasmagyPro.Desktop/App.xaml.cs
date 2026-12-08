@@ -60,6 +60,18 @@ public partial class App : System.Windows.Application
         // تنظيف الكاش تلقائياً مرة واحدة يومياً
         Services.GetRequiredService<CacheService>().RunDailyCleanupIfNeeded();
 
+        var licenseService = new LicenseService();
+        var licenseStatus = licenseService.GetLicenseStatus();
+        if (!licenseStatus.IsAppAllowed)
+        {
+            var activationDlg = new LicenseActivationDialog(licenseService, licenseStatus);
+            if (activationDlg.ShowDialog() != true)
+            {
+                Shutdown();
+                return;
+            }
+        }
+
         var auth = Services.GetRequiredService<AuthService>();
         var login = new LoginWindow(auth);
         if (login.ShowDialog() != true)

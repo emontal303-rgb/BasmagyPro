@@ -68,6 +68,21 @@ if not defined ISCC (
 )
 
 echo.
+echo Pushing updated version to GitHub...
+for /f "usebackq delims=" %%v in (`powershell -NoProfile -Command "if ((Get-Content 'src\BasmagyPro.Desktop\BasmagyPro.Desktop.csproj' -Raw) -match '<Version>([^<]+)</Version>') { $Matches[1] } else { '1.0.0' }"`) do set "APP_VER=%%v"
+git add .
+git diff --cached --quiet
+if %ERRORLEVEL% NEQ 0 (
+    git commit -m "Release v%APP_VER%"
+)
+git push -u origin main
+if %ERRORLEVEL% NEQ 0 (
+    echo [WARNING] GitHub push failed. Check your connection or login and run push_github.bat.
+) else (
+    echo Pushed v%APP_VER% to GitHub! GitHub Actions is building BasmagyPro_Setup.exe...
+)
+
+echo.
 echo ==================================================
 echo   SUCCESS! Release outputs in: %~dp0Release\
 echo   - BasmagyPro_Portable.exe

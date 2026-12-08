@@ -8,7 +8,7 @@
         </Grid.RowDefinitions>
 
         <DockPanel Grid.Row="0" Margin="0,0,0,14">
-            <TextBlock Text="الإعدادات والنسخ الاحتياطي والأمان" FontSize="22" FontWeight="Bold" Foreground="{StaticResource TextDark}" DockPanel.Dock="Left"/>
+            <TextBlock Text="الإعدادات العامة" FontSize="22" FontWeight="Bold" Foreground="{StaticResource TextDark}" DockPanel.Dock="Left"/>
             <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right">
                 <Border Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="8" Padding="12,5" Margin="0,0,8,0">
                     <TextBlock Text="{Binding CurrentUserDisplay}" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{StaticResource PrimaryNavy}" FontSize="12"/>
@@ -18,85 +18,163 @@
         </DockPanel>
 
         <TabControl Grid.Row="1" Background="Transparent" BorderThickness="0">
-            <!-- التبويب 1: إعدادات الشركة فقط -->
-            <TabItem Header="إعدادات الشركة" Padding="16,8" FontSize="13" FontWeight="SemiBold">
-                <Border Style="{StaticResource CardBorderStyle}" Padding="24" Margin="0,10,0,0">
-                    <StackPanel MaxWidth="620" HorizontalAlignment="Left">
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
-                            <Border Background="#EFF6FF" CornerRadius="8" Width="36" Height="36" Margin="0,0,10,0">
-                                <TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="17" Foreground="{StaticResource AccentBlue}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            </Border>
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="إعدادات الشركة والشعار" FontSize="16" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}"/>
-                                <TextBlock Text="تظهر بيانات الشركة وشعارها في تقارير الرواتب والحضور المصدرة" FontSize="12" Foreground="{StaticResource TextMuted}"/>
+            <!-- التبويب 1: إعدادات الشركة وتحديثات البرنامج -->
+            <TabItem Header="إعدادات الشركة والتحديثات" Padding="16,8" FontSize="13" FontWeight="SemiBold">
+                <Grid Margin="0,10,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.25*"/>
+                        <ColumnDefinition Width="0.95*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Border Grid.Column="0" Style="{StaticResource CardBorderStyle}" Padding="24" Margin="0,0,12,0">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+                                <Border Background="#EFF6FF" CornerRadius="8" Width="36" Height="36" Margin="0,0,10,0">
+                                    <TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="17" Foreground="{StaticResource AccentBlue}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="إعدادات الشركة والشعار" FontSize="16" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}"/>
+                                    <TextBlock Text="تظهر بيانات الشركة وشعارها في تقارير الرواتب والحضور المصدرة" FontSize="12" Foreground="{StaticResource TextMuted}"/>
+                                </StackPanel>
                             </StackPanel>
+
+                            <TextBlock Text="اسم الشركة (يظهر في التقارير)" Style="{StaticResource FieldLabelStyle}"/>
+                            <TextBox Text="{Binding CompanyName}" Style="{StaticResource InputBoxStyle}" Margin="0,0,0,12"/>
+
+                            <TextBlock Text="شعار الشركة" Style="{StaticResource FieldLabelStyle}"/>
+                            <DockPanel Margin="0,0,0,16">
+                                <Button Content="استعراض" Command="{Binding BrowseLogoCommand}" Style="{StaticResource SecondaryButtonStyle}" DockPanel.Dock="Right" Margin="8,0,0,0"/>
+                                <TextBox Text="{Binding LogoPath}" Style="{StaticResource InputBoxStyle}"/>
+                            </DockPanel>
+
+                            <!-- التحكم في حجم الخط وعرض البرنامج -->
+                            <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,0,18">
+                                <DockPanel>
+                                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,16,0">
+                                        <Border Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="8" Width="34" Height="34" Margin="0,0,10,0">
+                                            <TextBlock Text="&#xE8D2;" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="{StaticResource AccentBlue}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="حجم خط وعرض البرنامج" FontSize="13.5" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}"/>
+                                            <TextBlock Text="تفاعل فوري (3 درجات تكبير / 3 درجات تصغير)" FontSize="11" Foreground="{StaticResource TextMuted}"/>
+                                        </StackPanel>
+                                    </StackPanel>
+
+                                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                        <!-- وحدة التحكم الموحدة: تصغير | النسبة | تكبير -->
+                                        <Border Background="White" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8" Height="36" Margin="0,0,8,0">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Button Command="{Binding ZoomOutCommand}" IsEnabled="{Binding CanZoomOut}"
+                                                        ToolTip="تصغير خط وعرض البرنامج" Width="38" Background="Transparent" BorderThickness="0"
+                                                        Foreground="{StaticResource PrimaryNavy}" FontSize="15" FontWeight="Bold" Cursor="Hand">
+                                                    <TextBlock Text="&#xE949;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                                </Button>
+
+                                                <Border Width="1" Background="#E2E8F0" Margin="0,6"/>
+
+                                                <Border Background="#F8FAFC" Padding="14,0" MinWidth="112">
+                                                    <TextBlock Text="{Binding UiScaleDisplay}" FontSize="12" FontWeight="Bold"
+                                                               Foreground="{StaticResource AccentBlue}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                                </Border>
+
+                                                <Border Width="1" Background="#E2E8F0" Margin="0,6"/>
+
+                                                <Button Command="{Binding ZoomInCommand}" IsEnabled="{Binding CanZoomIn}"
+                                                        ToolTip="تكبير خط وعرض البرنامج" Width="38" Background="Transparent" BorderThickness="0"
+                                                        Foreground="{StaticResource AccentBlue}" FontSize="15" FontWeight="Bold" Cursor="Hand">
+                                                    <TextBlock Text="&#xE948;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                                </Button>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <Button Command="{Binding ResetZoomCommand}" IsEnabled="{Binding IsNotDefaultZoom}"
+                                                Style="{StaticResource SecondaryButtonStyle}" Height="36" Padding="12,0"
+                                                ToolTip="العودة للحجم الافتراضي (100%)">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="&#xE72C;" FontFamily="Segoe MDL2 Assets" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                                <TextBlock Text="افتراضي" FontSize="12" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Button>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+
+                            <Button Content="حفظ إعدادات الشركة" Command="{Binding SaveSettingsCommand}" IsEnabled="{Binding IsAdmin}"
+                                    Style="{StaticResource SuccessButtonStyle}" HorizontalAlignment="Left" Padding="20,6"/>
                         </StackPanel>
+                    </Border>
 
-                        <TextBlock Text="اسم الشركة (يظهر في التقارير)" Style="{StaticResource FieldLabelStyle}"/>
-                        <TextBox Text="{Binding CompanyName}" Style="{StaticResource InputBoxStyle}" Margin="0,0,0,12"/>
-
-                        <TextBlock Text="شعار الشركة" Style="{StaticResource FieldLabelStyle}"/>
-                        <DockPanel Margin="0,0,0,16">
-                            <Button Content="استعراض" Command="{Binding BrowseLogoCommand}" Style="{StaticResource SecondaryButtonStyle}" DockPanel.Dock="Right" Margin="8,0,0,0"/>
-                            <TextBox Text="{Binding LogoPath}" Style="{StaticResource InputBoxStyle}"/>
-                        </DockPanel>
-
-                        <!-- التحكم في حجم الخط وعرض البرنامج -->
-                        <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,0,18">
-                            <DockPanel>
-                                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,16,0">
-                                    <Border Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="8" Width="34" Height="34" Margin="0,0,10,0">
-                                        <TextBlock Text="&#xE8D2;" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="{StaticResource AccentBlue}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    <!-- بطاقة تحديثات البرنامج والترخيص -->
+                    <StackPanel Grid.Column="1">
+                        <Border Style="{StaticResource CardBorderStyle}" Padding="24" Margin="0,0,0,12">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,16">
+                                    <Border DockPanel.Dock="Left" Background="#0F172A" CornerRadius="12" Width="58" Height="58" Padding="6" Margin="0,0,14,0">
+                                        <Image Source="pack://application:,,,/Resources/Icons/app_logo.png" Stretch="Uniform"/>
                                     </Border>
                                     <StackPanel VerticalAlignment="Center">
-                                        <TextBlock Text="حجم خط وعرض البرنامج" FontSize="13.5" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}"/>
-                                        <TextBlock Text="تفاعل فوري (3 درجات تكبير / 3 درجات تصغير)" FontSize="11" Foreground="{StaticResource TextMuted}"/>
+                                        <TextBlock Text="تحديثات البرنامج والإصدار" FontSize="16" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}"/>
+                                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                            <TextBlock Text="Basmagy Pro" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource AccentBlue}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                            <Border Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="6" Padding="8,2">
+                                                <TextBlock Text="{Binding CurrentAppVersion}" FontSize="12" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}"/>
+                                            </Border>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </DockPanel>
+
+                                <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,16">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="&#xE895;" FontFamily="Segoe MDL2 Assets" FontSize="14" Foreground="{StaticResource AccentBlue}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <TextBlock Text="{Binding UpdateStatusText}" FontSize="12.5" Foreground="{StaticResource TextDark}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <WrapPanel>
+                                    <Button Command="{Binding CheckForUpdatesCommand}" IsEnabled="{Binding IsNotCheckingUpdate}"
+                                            Style="{StaticResource PrimaryButtonStyle}" Padding="16,8" Margin="0,0,8,6">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE72C;" FontFamily="Segoe MDL2 Assets" FontSize="13" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                            <TextBlock Text="التحقق من التحديثات" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+
+                                    <Button Command="{Binding InstallUpdateCommand}"
+                                            Visibility="{Binding IsUpdateAvailable, Converter={StaticResource BoolToVisibilityConverter}}"
+                                            Style="{StaticResource SuccessButtonStyle}" Padding="16,8" Margin="0,0,0,6">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE896;" FontFamily="Segoe MDL2 Assets" FontSize="13" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                            <TextBlock Text="تحميل وتثبيت التحديث" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- بطاقة ترخيص وتفعيل البرنامج -->
+                        <Border Style="{StaticResource CardBorderStyle}" Padding="20">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                    <Border Background="#EFF6FF" CornerRadius="8" Width="34" Height="34" Margin="0,0,10,0">
+                                        <TextBlock Text="&#xE72E;" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="{StaticResource AccentBlue}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="ترخيص وتفعيل البرنامج" FontSize="15" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}"/>
+                                        <TextBlock Text="{Binding LicenseStatusText}" FontSize="12" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap"/>
                                     </StackPanel>
                                 </StackPanel>
 
-                                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                    <!-- وحدة التحكم الموحدة: تصغير | النسبة | تكبير -->
-                                    <Border Background="White" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="8" Height="36" Margin="0,0,8,0">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Button Command="{Binding ZoomOutCommand}" IsEnabled="{Binding CanZoomOut}"
-                                                    ToolTip="تصغير خط وعرض البرنامج" Width="38" Background="Transparent" BorderThickness="0"
-                                                    Foreground="{StaticResource PrimaryNavy}" FontSize="15" FontWeight="Bold" Cursor="Hand">
-                                                <TextBlock Text="&#xE949;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-                                            </Button>
+                                <DockPanel Margin="0,0,0,12">
+                                    <Button Content="نسخ" Command="{Binding CopyHardwareIdCommand}" Style="{StaticResource SecondaryButtonStyle}" DockPanel.Dock="Right" Padding="12,5" Margin="8,0,0,0"/>
+                                    <TextBox Text="{Binding HardwareId, Mode=OneWay}" IsReadOnly="True" Style="{StaticResource InputBoxStyle}" FontWeight="Bold" Foreground="{StaticResource AccentBlue}" HorizontalContentAlignment="Center"/>
+                                </DockPanel>
 
-                                            <Border Width="1" Background="#E2E8F0" Margin="0,6"/>
-
-                                            <Border Background="#F8FAFC" Padding="14,0" MinWidth="112">
-                                                <TextBlock Text="{Binding UiScaleDisplay}" FontSize="12" FontWeight="Bold"
-                                                           Foreground="{StaticResource AccentBlue}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-                                            </Border>
-
-                                            <Border Width="1" Background="#E2E8F0" Margin="0,6"/>
-
-                                            <Button Command="{Binding ZoomInCommand}" IsEnabled="{Binding CanZoomIn}"
-                                                    ToolTip="تكبير خط وعرض البرنامج" Width="38" Background="Transparent" BorderThickness="0"
-                                                    Foreground="{StaticResource AccentBlue}" FontSize="15" FontWeight="Bold" Cursor="Hand">
-                                                <TextBlock Text="&#xE948;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-                                            </Button>
-                                        </StackPanel>
-                                    </Border>
-
-                                    <Button Command="{Binding ResetZoomCommand}" IsEnabled="{Binding IsNotDefaultZoom}"
-                                            Style="{StaticResource SecondaryButtonStyle}" Height="36" Padding="12,0"
-                                            ToolTip="العودة للحجم الافتراضي (100%)">
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="&#xE72C;" FontFamily="Segoe MDL2 Assets" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                            <TextBlock Text="افتراضي" FontSize="12" VerticalAlignment="Center"/>
-                                        </StackPanel>
-                                    </Button>
-                                </StackPanel>
-                            </DockPanel>
+                                <Button Content="إدخال مفتاح التفعيل / تجديد الترخيص" Command="{Binding OpenActivationCommand}"
+                                        Style="{StaticResource SuccessButtonStyle}" HorizontalAlignment="Left" Padding="16,7"/>
+                            </StackPanel>
                         </Border>
-
-                        <Button Content="حفظ إعدادات الشركة" Command="{Binding SaveSettingsCommand}" IsEnabled="{Binding IsAdmin}"
-                                Style="{StaticResource SuccessButtonStyle}" HorizontalAlignment="Left" Padding="20,6"/>
                     </StackPanel>
-                </Border>
+                </Grid>
             </TabItem>
 
             <!-- التبويب 2: مركز الاستعادة وإدارة النسخ والنظام -->

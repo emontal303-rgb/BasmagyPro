@@ -24,6 +24,7 @@ public class MainViewModel : ViewModelBase
     private readonly ZkUserDatExporter _exporter;
     private readonly SqliteBackupService _backup;
     private readonly AuthService _auth;
+    private readonly GitHubUpdateService _updateService = new();
 
     private readonly DashboardViewModel _dashboardVm;
     private readonly EmployeesViewModel _employeesVm;
@@ -147,6 +148,43 @@ public class MainViewModel : ViewModelBase
         _usbTimer.Tick += (_, _) => CheckUsbDrives();
         _usbTimer.Start();
         CheckUsbDrives();
+
+        _ = CheckForUpdatesOnStartupAsync();
+    }
+
+    private async Task CheckForUpdatesOnStartupAsync()
+    {
+        try
+        {
+            await Task.Delay(2500);
+            var result = await _updateService.CheckForUpdatesAsync();
+            if (!result.IsUpdateAvailable)
+                return;
+
+            await System.Windows.Application.Current.Dispatcher.InvokeAsync(async () =>
+            {
+                _settingsVm.ApplyUpdateCheckResult(result);
+                StatusMessage = $"يتوفر تحديث جديد: v{result.LatestVersion}";
+
+                if (AppDialog.Confirm(
+                    $"يتوفر تحديث جديد للبرنامج على GitHub!\n\nالإصدار الحالي: {result.CurrentVersion}\nالإصدار الجديد: v{result.LatestVersion}\n\nهل تريد تحميل التحديث وتثبيته الآن؟",
+                    "تحديث جديد متاح"))
+                {
+                    try
+                    {
+                        StatusMessage = $"جارٍ تحميل التحديث v{result.LatestVersion}...";
+                        bool launched = await _updateService.DownloadAndInstallAsync(result);
+                        if (launched)
+                            System.Windows.Application.Current.Shutdown();
+                    }
+                    catch (Exception ex)
+                    {
+                        AppDialog.ShowError($"تعذر تحميل التحديث:\n{ex.Message}", "خطأ في التحديث");
+                    }
+                }
+            });
+        }
+        catch { }
     }
 
     private void CheckUsbDrives()

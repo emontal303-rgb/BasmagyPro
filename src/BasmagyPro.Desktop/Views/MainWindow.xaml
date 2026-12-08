@@ -155,7 +155,7 @@
                         </Button.Style>
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="#93C5FD" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                            <TextBlock Text="الإعدادات والنسخ الاحتياطي" VerticalAlignment="Center"/>
+                            <TextBlock Text="الإعدادات العامة" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
 

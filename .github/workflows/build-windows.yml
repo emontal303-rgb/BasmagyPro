@@ -1,0 +1,75 @@
+name: Build Windows Installer
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore & Run Unit Tests
+        run: dotnet test tests/BasmagyPro.UnitTests/BasmagyPro.UnitTests.csproj -c Release
+
+      - name: Publish Portable EXE
+        shell: pwsh
+        run: |
+          dotnet publish src/BasmagyPro.Desktop/BasmagyPro.Desktop.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o Release
+          if (Test-Path "Release/LatoFont") { Remove-Item "Release/LatoFont" -Recurse -Force }
+          Move-Item "Release/BasmagyPro.Desktop.exe" "Release/BasmagyPro_Portable.exe" -Force
+
+      - name: Build Windows Setup EXE (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            $iscc = "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+          }
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          & $iscc "installer\BasmagyPro.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Read Version
+        id: version
+        shell: pwsh
+        run: |
+          $csproj = Get-Content "src/BasmagyPro.Desktop/BasmagyPro.Desktop.csproj" -Raw
+          if ($csproj -match '<Version>([^<]+)</Version>') {
+            echo "tag=v$($Matches[1])" >> $env:GITHUB_OUTPUT
+          } else {
+            echo "tag=v1.0.0" >> $env:GITHUB_OUTPUT
+          }
+
+      - name: Upload Release Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: BasmagyPro-${{ steps.version.outputs.tag }}
+          path: |
+            Release/BasmagyPro_Setup.exe
+            Release/BasmagyPro_Portable.exe
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: Basmagy Pro ${{ steps.version.outputs.tag }}
+          files: |
+            Release/BasmagyPro_Setup.exe
+            Release/BasmagyPro_Portable.exe
+          generate_release_notes: true

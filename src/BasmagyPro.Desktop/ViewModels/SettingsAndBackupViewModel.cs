@@ -32,6 +32,9 @@ public class SettingsAndBackupViewModel : ViewModelBase
     private readonly Action _requestSwitchUser;
     private readonly Action? _onFactoryReset;
     private readonly Action<double>? _onUiScaleChanged;
+    private readonly GitHubUpdateService _updateService = new();
+    private readonly LicenseService _licenseService = new();
+    private UpdateCheckResult? _latestUpdateResult;
 
     private static readonly double[] ZoomLevels = { 0.85, 0.90, 0.95, 1.00, 1.05, 1.10, 1.15 };
     private int _zoomIndex = 3; // 1.00 الافتراضي
@@ -124,9 +127,39 @@ public class SettingsAndBackupViewModel : ViewModelBase
     public ICommand SaveUserChangesCommand { get; }
     public ICommand AddNewUserCommand { get; }
     public ICommand FactoryResetCommand { get; }
+    public string CurrentAppVersion => $"الإصدار {GitHubUpdateService.GetCurrentVersionString()}";
+
+    private string _updateStatusText = "جاهز للتحقق من التحديثات عبر GitHub";
+    public string UpdateStatusText { get => _updateStatusText; set => SetProperty(ref _updateStatusText, value); }
+
+    private bool _isCheckingUpdate;
+    public bool IsCheckingUpdate
+    {
+        get => _isCheckingUpdate;
+        set
+        {
+            if (SetProperty(ref _isCheckingUpdate, value))
+                OnPropertyChanged(nameof(IsNotCheckingUpdate));
+        }
+    }
+    public bool IsNotCheckingUpdate => !IsCheckingUpdate;
+
+    private bool _isUpdateAvailable;
+    public bool IsUpdateAvailable { get => _isUpdateAvailable; set => SetProperty(ref _isUpdateAvailable, value); }
+
+    private string _hardwareId = LicenseService.GetHardwareId();
+    public string HardwareId { get => _hardwareId; set => SetProperty(ref _hardwareId, value); }
+
+    private string _licenseStatusText = string.Empty;
+    public string LicenseStatusText { get => _licenseStatusText; set => SetProperty(ref _licenseStatusText, value); }
+
     public ICommand ZoomInCommand { get; }
     public ICommand ZoomOutCommand { get; }
     public ICommand ResetZoomCommand { get; }
+    public ICommand CheckForUpdatesCommand { get; }
+    public ICommand InstallUpdateCommand { get; }
+    public ICommand CopyHardwareIdCommand { get; }
+    public ICommand OpenActivationCommand { get; }
 
     public SettingsAndBackupViewModel(
         BasmagyDbContext db,
@@ -171,6 +204,10 @@ public class SettingsAndBackupViewModel : ViewModelBase
         ZoomInCommand = new RelayCommand(_ => SetZoomIndex(_zoomIndex + 1), _ => CanZoomIn);
         ZoomOutCommand = new RelayCommand(_ => SetZoomIndex(_zoomIndex - 1), _ => CanZoomOut);
         ResetZoomCommand = new RelayCommand(_ => SetZoomIndex(3), _ => IsNotDefaultZoom);
+        CheckForUpdatesCommand = new RelayCommand(_ => _ = CheckForUpdatesAsync(), _ => IsNotCheckingUpdate);
+        InstallUpdateCommand = new RelayCommand(_ => _ = InstallUpdateAsync(), _ => IsUpdateAvailable && IsNotCheckingUpdate);
+        CopyHardwareIdCommand = new RelayCommand(_ => CopyHardwareId());
+        OpenActivationCommand = new RelayCommand(_ => OpenActivation());
 
         LoadData();
     }
@@ -193,6 +230,123 @@ public class SettingsAndBackupViewModel : ViewModelBase
         LoadUsers();
         LoadAuditLogs();
         UpdateCacheStatusText();
+        RefreshLicenseStatus();
+    }
+
+    private void RefreshLicenseStatus()
+    {
+        var status = _licenseService.GetLicenseStatus();
+        HardwareId = status.HardwareId;
+        LicenseStatusText = status.SummaryText;
+    }
+
+    private void CopyHardwareId()
+    {
+        try
+        {
+            Clipboard.SetText(HardwareId);
+            _setStatus($"تم نسخ كود الجهاز: {HardwareId}");
+        }
+        catch { }
+    }
+
+    private void OpenActivation()
+    {
+        var status = _licenseService.GetLicenseStatus();
+        var dlg = new Views.LicenseActivationDialog(_licenseService, status)
+        {
+            Owner = System.Windows.Application.Current.MainWindow
+        };
+        if (dlg.ShowDialog() == true)
+            RefreshLicenseStatus();
+    }
+
+    public void ApplyUpdateCheckResult(UpdateCheckResult result)
+    {
+        _latestUpdateResult = result;
+        if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
+        {
+            IsUpdateAvailable = false;
+            UpdateStatusText = result.ErrorMessage;
+            return;
+        }
+
+        if (result.IsUpdateAvailable)
+        {
+            IsUpdateAvailable = true;
+            UpdateStatusText = $"يتوفر إصدار جديد: v{result.LatestVersion} (جاهز للتحميل والتثبيت)";
+        }
+        else
+        {
+            IsUpdateAvailable = false;
+            UpdateStatusText = $"أنت تستخدم أحدث إصدار ({result.CurrentVersion})";
+        }
+    }
+
+    private async Task CheckForUpdatesAsync()
+    {
+        IsCheckingUpdate = true;
+        UpdateStatusText = "جارٍ التحقق من وجود تحديثات على GitHub...";
+        CommandManager.InvalidateRequerySuggested();
+
+        try
+        {
+            var result = await _updateService.CheckForUpdatesAsync();
+            ApplyUpdateCheckResult(result);
+            _setStatus(UpdateStatusText);
+
+            if (result.IsUpdateAvailable)
+            {
+                if (AppDialog.Confirm(
+                    $"يتوفر تحديث جديد للبرنامج!\n\nالإصدار الحالي: {result.CurrentVersion}\nالإصدار الجديد: v{result.LatestVersion}\n\nهل تريد تحميل التحديث وتثبيته الآن؟",
+                    "تحديث جديد متاح"))
+                {
+                    await InstallUpdateAsync();
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
+            {
+                AppDialog.ShowWarning(result.ErrorMessage, "التحقق من التحديثات");
+            }
+            else
+            {
+                AppDialog.ShowInfo($"أنت تستخدم أحدث إصدار من البرنامج ({result.CurrentVersion}).", "لا توجد تحديثات جديدة");
+            }
+        }
+        finally
+        {
+            IsCheckingUpdate = false;
+            CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
+    private async Task InstallUpdateAsync()
+    {
+        if (_latestUpdateResult == null || !_latestUpdateResult.IsUpdateAvailable)
+            return;
+
+        IsCheckingUpdate = true;
+        UpdateStatusText = $"جارٍ تحميل التحديث v{_latestUpdateResult.LatestVersion}...";
+        CommandManager.InvalidateRequerySuggested();
+
+        try
+        {
+            bool launched = await _updateService.DownloadAndInstallAsync(_latestUpdateResult);
+            if (launched)
+                System.Windows.Application.Current.Shutdown();
+            else
+                UpdateStatusText = "تم فتح صفحة التحميل على GitHub في المتصفح.";
+        }
+        catch (Exception ex)
+        {
+            UpdateStatusText = "تعذر تحميل التحديث.";
+            AppDialog.ShowError($"تعذر تحميل التحديث:\n{ex.Message}", "خطأ في التحديث");
+        }
+        finally
+        {
+            IsCheckingUpdate = false;
+            CommandManager.InvalidateRequerySuggested();
+        }
     }
 
     private static int FindNearestZoomIndex(double scale)
