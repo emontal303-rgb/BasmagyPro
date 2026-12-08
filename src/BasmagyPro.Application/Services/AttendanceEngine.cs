@@ -111,10 +111,13 @@ public class AttendanceEngine
 
             daily.CheckOut = punches.Last().Timestamp;
             daily.Status = AttendanceStatus.Present;
-            daily.WorkedMinutes = (int)Math.Max(0, (daily.CheckOut.Value - daily.CheckIn.Value).TotalMinutes);
 
             // حساب بداية ونهاية الوردية المتوقعة (شاملاً الورديات الليلية وبعد منتصف الليل)
             var (expectedStart, expectedEnd) = GetExpectedShiftWindow(date, shift);
+
+            // إذا حضر الموظف مبكراً قبل ميعاد البداية الرسمي، تُحتسب ساعات العمل بدءاً من ميعاد البداية الفعلي للوردية
+            var effectiveCheckIn = daily.CheckIn.Value < expectedStart ? expectedStart : daily.CheckIn.Value;
+            daily.WorkedMinutes = (int)Math.Max(0, (daily.CheckOut.Value - effectiveCheckIn).TotalMinutes);
 
             int permMins = 0;
             if (leaveMap.TryGetValue(date, out var permLeaves))

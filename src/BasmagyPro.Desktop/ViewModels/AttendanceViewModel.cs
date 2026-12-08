@@ -897,9 +897,9 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
         doc.Blocks.Add(headerPara);
 
         var table = new Table { CellSpacing = 0, BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#CBD5E1")), BorderThickness = new Thickness(0.5) };
-        double[] colWidths = { 42, 130, 74, 46, 46, 54, 48, 52, 52, 74, 110 };
-        foreach (var w in colWidths)
-            table.Columns.Add(new TableColumn { Width = new GridLength(w) });
+        double[] colWeights = { 0.65, 1.85, 1.05, 0.72, 0.72, 0.8, 0.72, 0.75, 0.75, 1.05, 1.5 };
+        foreach (var w in colWeights)
+            table.Columns.Add(new TableColumn { Width = new GridLength(w, GridUnitType.Star) });
 
         var headerBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1B365D"));
         var borderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#E2E8F0"));

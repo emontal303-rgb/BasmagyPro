@@ -66,11 +66,29 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase, IDisposable
     private string _shiftName = "وردية جديدة";
     public string ShiftName { get => _shiftName; set => SetProperty(ref _shiftName, value); }
 
+    private bool _suppressAutoHours;
+
     private string _startTimeText = "09:00";
-    public string StartTimeText { get => _startTimeText; set => SetProperty(ref _startTimeText, value); }
+    public string StartTimeText
+    {
+        get => _startTimeText;
+        set
+        {
+            if (SetProperty(ref _startTimeText, value) && !_suppressAutoHours)
+                RecalculateRequiredHours();
+        }
+    }
 
     private string _endTimeText = "17:00";
-    public string EndTimeText { get => _endTimeText; set => SetProperty(ref _endTimeText, value); }
+    public string EndTimeText
+    {
+        get => _endTimeText;
+        set
+        {
+            if (SetProperty(ref _endTimeText, value) && !_suppressAutoHours)
+                RecalculateRequiredHours();
+        }
+    }
 
     private string _cutoffTimeText = "06:00";
     public string CutoffTimeText { get => _cutoffTimeText; set => SetProperty(ref _cutoffTimeText, value); }
@@ -221,15 +239,40 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase, IDisposable
             SelectedPolicy = Policies[0];
     }
 
+    private void RecalculateRequiredHours()
+    {
+        if (!TimeSpan.TryParse(StartTimeText?.Trim(), out var start) ||
+            !TimeSpan.TryParse(EndTimeText?.Trim(), out var end))
+            return;
+
+        if (start < TimeSpan.Zero || start >= TimeSpan.FromDays(1) ||
+            end < TimeSpan.Zero || end >= TimeSpan.FromDays(1))
+            return;
+
+        var duration = end - start;
+        if (duration <= TimeSpan.Zero)
+            duration += TimeSpan.FromHours(24);
+
+        RequiredDailyHours = Math.Round(duration.TotalHours, 2);
+    }
+
     private void LoadShiftForm(Shift s)
     {
         _editingShiftId = s.Id;
         OnPropertyChanged(nameof(ShiftFormTitle));
         ShiftName = s.Name;
-        StartTimeText = s.StartTime.ToString(@"hh\:mm");
-        EndTimeText = s.EndTime.ToString(@"hh\:mm");
-        CutoffTimeText = s.DayCutoffTime.ToString(@"hh\:mm");
-        RequiredDailyHours = s.RequiredDailyHours;
+        _suppressAutoHours = true;
+        try
+        {
+            StartTimeText = s.StartTime.ToString(@"hh\:mm");
+            EndTimeText = s.EndTime.ToString(@"hh\:mm");
+            CutoffTimeText = s.DayCutoffTime.ToString(@"hh\:mm");
+            RequiredDailyHours = s.RequiredDailyHours;
+        }
+        finally
+        {
+            _suppressAutoHours = false;
+        }
         GracePeriodMinutes = s.GracePeriodMinutes;
         WeeklyOffDay = s.WeeklyOffDay;
     }
@@ -241,10 +284,18 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase, IDisposable
         _selectedShift = null;
         OnPropertyChanged(nameof(SelectedShift));
         ShiftName = "وردية جديدة";
-        StartTimeText = "09:00";
-        EndTimeText = "17:00";
-        CutoffTimeText = "06:00";
-        RequiredDailyHours = 8.0;
+        _suppressAutoHours = true;
+        try
+        {
+            StartTimeText = "09:00";
+            EndTimeText = "17:00";
+            CutoffTimeText = "06:00";
+            RequiredDailyHours = 8.0;
+        }
+        finally
+        {
+            _suppressAutoHours = false;
+        }
         GracePeriodMinutes = 15;
         WeeklyOffDay = DayOfWeek.Friday;
     }

@@ -80,6 +80,36 @@ public class BasmagyProTests
     }
 
     [Fact]
+    public void AttendanceEngine_ShouldClampEarlyCheckInToShiftStart()
+    {
+        var engine = new AttendanceEngine();
+        var shift = new Shift
+        {
+            StartTime = new(9, 0, 0),
+            EndTime = new(17, 0, 0),
+            DayCutoffTime = new(6, 0, 0),
+            RequiredDailyHours = 8.0
+        };
+        var emp = new Employee { Id = 1, DeviceUserId = 1 };
+        var policy = new PayrollPolicy();
+
+        var punches = new[]
+        {
+            new RawPunchLog { DeviceUserId = 1, Timestamp = new DateTime(2026, 12, 6, 8, 25, 0) },
+            new RawPunchLog { DeviceUserId = 1, Timestamp = new DateTime(2026, 12, 6, 17, 0, 0) }
+        };
+
+        var result = engine.CalculateRange(emp, shift, policy, punches, Array.Empty<LeaveRecord>(),
+            new DateOnly(2026, 12, 6), new DateOnly(2026, 12, 6));
+
+        Assert.Single(result);
+        Assert.Equal(new DateTime(2026, 12, 6, 8, 25, 0), result[0].CheckIn);
+        Assert.Equal(480, result[0].WorkedMinutes);
+        Assert.Equal(0, result[0].LateMinutes);
+        Assert.Equal(0, result[0].OvertimeMinutes);
+    }
+
+    [Fact]
     public void PayrollEngine_ShouldCalculateFixedWithDeductionsAndAdjustments()
     {
         var engine = new PayrollEngine();

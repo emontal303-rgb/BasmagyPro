@@ -437,9 +437,9 @@ public class PayrollViewModel : ViewModelBase, IDisposable
         doc.Blocks.Add(headerPara);
 
         var table = new Table { CellSpacing = 0, BorderBrush = borderBrush, BorderThickness = new Thickness(0.6) };
-        double[] widths = { 34, 106, 62, 58, 34, 34, 38, 52, 52, 50, 50, 56, 64 };
-        foreach (var w in widths)
-            table.Columns.Add(new TableColumn { Width = new GridLength(w) });
+        double[] colWeights = { 0.6, 1.6, 0.95, 0.9, 0.65, 0.65, 0.7, 0.85, 0.85, 0.8, 0.8, 0.9, 1.0 };
+        foreach (var w in colWeights)
+            table.Columns.Add(new TableColumn { Width = new GridLength(w, GridUnitType.Star) });
 
         var headRg = new TableRowGroup();
         var headRow = new TableRow { Background = navyBrush };

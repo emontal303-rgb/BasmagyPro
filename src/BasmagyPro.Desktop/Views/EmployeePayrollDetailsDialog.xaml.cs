@@ -271,9 +271,9 @@ public partial class EmployeePayrollDetailsDialog : Window
         doc.Blocks.Add(new Paragraph(new Run("تفاصيل الحضور والانصراف اليومية") { FontSize = 11.5, FontWeight = FontWeights.Bold, Foreground = navyBrush }) { Margin = new Thickness(0, 2, 0, 5) });
 
         var attTable = new Table { CellSpacing = 0, BorderBrush = borderBrush, BorderThickness = new Thickness(0.6), FontSize = 9 };
-        double[] widths = { 66, 52, 42, 42, 46, 42, 42, 42, 68, 120 };
-        foreach (var w in widths)
-            attTable.Columns.Add(new TableColumn { Width = new GridLength(w) });
+        double[] colWeights = { 1.25, 0.9, 0.78, 0.78, 0.85, 0.78, 0.78, 0.78, 1.15, 1.85 };
+        foreach (var w in colWeights)
+            attTable.Columns.Add(new TableColumn { Width = new GridLength(w, GridUnitType.Star) });
 
         var attHead = new TableRowGroup();
         var attHeadRow = new TableRow { Background = navyBrush };
@@ -390,7 +390,7 @@ public partial class EmployeePayrollDetailsDialog : Window
     {
         return new TableCell(new Paragraph(new Run(text))
         {
-            Margin = new Thickness(4, 3.5, 4, 3.5),
+            Margin = new Thickness(2.5, 3.5, 2.5, 3.5),
             FontWeight = bold ? FontWeights.Bold : FontWeights.Normal,
             Foreground = foreground
         })

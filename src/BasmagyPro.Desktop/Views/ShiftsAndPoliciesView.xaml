@@ -71,14 +71,14 @@
                                     <TextBlock Text="وقت البداية (HH:mm)" Style="{StaticResource FieldLabelStyle}" Margin="0"/>
                                     <TextBlock Text="&#xE946;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{StaticResource AccentBlue}" Opacity="0.75" VerticalAlignment="Center" Margin="5,1,0,0"/>
                                 </StackPanel>
-                                <TextBox Text="{Binding StartTimeText}" Style="{StaticResource InputBoxStyle}"/>
+                                <TextBox Text="{Binding StartTimeText, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource InputBoxStyle}"/>
                             </StackPanel>
                             <StackPanel Grid.Column="1" Margin="0,0,8,0" ToolTip="موعد انتهاء الدوام الرسمي بصيغة 24 ساعة (مثال: 17:00 أو 02:00 بعد منتصف الليل). يُستخدم لحساب الانصراف المبكر والعمل الإضافي.">
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                                     <TextBlock Text="وقت النهاية (HH:mm)" Style="{StaticResource FieldLabelStyle}" Margin="0"/>
                                     <TextBlock Text="&#xE946;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{StaticResource AccentBlue}" Opacity="0.75" VerticalAlignment="Center" Margin="5,1,0,0"/>
                                 </StackPanel>
-                                <TextBox Text="{Binding EndTimeText}" Style="{StaticResource InputBoxStyle}"/>
+                                <TextBox Text="{Binding EndTimeText, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource InputBoxStyle}"/>
                             </StackPanel>
                             <StackPanel Grid.Column="2" ToolTip="الحد الزمني في الساعات الأولى من اليوم الذي تُنسب فيه البصمة ليوم العمل السابق (مثال: 06:00). مهم للورديات الليلية؛ أي بصمة قبل هذا الوقت تُحسب انصرافاً لليوم السابق.">
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
