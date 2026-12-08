@@ -3,12 +3,15 @@ using System.IO;
 using System.Net.Http;
 using System.Reflection;
 using System.Text.Json;
+using Velopack;
+using Velopack.Sources;
 
 namespace BasmagyPro.Desktop.Services;
 
 public class UpdateCheckResult
 {
     public bool IsUpdateAvailable { get; set; }
+    public bool IsDeltaUpdate { get; set; }
     public string CurrentVersion { get; set; } = string.Empty;
     public string LatestVersion { get; set; } = string.Empty;
     public string? DownloadUrl { get; set; }
@@ -17,20 +20,27 @@ public class UpdateCheckResult
     public string? ReleasePageUrl { get; set; }
     public string? ReleaseNotes { get; set; }
     public string? ErrorMessage { get; set; }
+    internal UpdateInfo? VelopackUpdateInfo { get; set; }
 }
 
 public class GitHubUpdateService
 {
+    private const string RepoUrl = "https://github.com/emontal303-rgb/BasmagyPro";
     private const string LatestReleaseApiUrl = "https://api.github.com/repos/emontal303-rgb/BasmagyPro/releases/latest";
 
     private static readonly HttpClient Http = CreateHttpClient();
 
     private static HttpClient CreateHttpClient()
     {
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
+        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("BasmagyPro-Updater/1.0");
         client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
         return client;
+    }
+
+    private static UpdateManager CreateVelopackManager()
+    {
+        return new UpdateManager(new GithubSource(RepoUrl, null, false));
     }
 
     public static string GetCurrentVersionString()
@@ -44,6 +54,44 @@ public class GitHubUpdateService
         string currentStr = GetCurrentVersionString();
         var currentVer = ParseVersion(currentStr) ?? new Version(1, 0, 0);
 
+        // 1) المسار الأساسي: التحديثات التفاضلية عبر Velopack (يحمّل الفرق فقط)
+        try
+        {
+            var mgr = CreateVelopackManager();
+            if (mgr.IsInstalled)
+            {
+                var vpInfo = await mgr.CheckForUpdatesAsync();
+                if (vpInfo != null)
+                {
+                    var targetVer = vpInfo.TargetFullRelease.Version;
+                    long deltaSize = vpInfo.DeltasToTarget?.Sum(d => d.Size) ?? 0;
+                    bool hasDelta = deltaSize > 0 && vpInfo.DeltasToTarget?.Length > 0;
+
+                    return new UpdateCheckResult
+                    {
+                        IsUpdateAvailable = true,
+                        IsDeltaUpdate = hasDelta,
+                        CurrentVersion = currentStr,
+                        LatestVersion = $"{targetVer.Major}.{targetVer.Minor}.{targetVer.Patch}",
+                        AssetSizeBytes = hasDelta ? deltaSize : vpInfo.TargetFullRelease.Size,
+                        VelopackUpdateInfo = vpInfo
+                    };
+                }
+
+                return new UpdateCheckResult
+                {
+                    IsUpdateAvailable = false,
+                    CurrentVersion = currentStr,
+                    LatestVersion = currentStr
+                };
+            }
+        }
+        catch
+        {
+            // في حال عدم توفر releases.win.json بعد أو تشغيل نسخة غير مثبتة، ننتقل للاحتياطي
+        }
+
+        // 2) المسار الاحتياطي للنسخ المحمولة أو المثبتة بالطريقة القديمة
         try
         {
             using var response = await Http.GetAsync(LatestReleaseApiUrl);
@@ -126,6 +174,23 @@ public class GitHubUpdateService
         UpdateCheckResult update,
         IProgress<(int Percent, long DownloadedBytes, long? TotalBytes)>? progress = null)
     {
+        // 1) تطبيق التحديث التفاضلي (Delta) وإعادة التشغيل تلقائياً
+        if (update.VelopackUpdateInfo != null)
+        {
+            var mgr = CreateVelopackManager();
+            long? total = update.AssetSizeBytes;
+            await mgr.DownloadUpdatesAsync(update.VelopackUpdateInfo, pct =>
+            {
+                long estBytes = total.HasValue ? (total.Value * pct / 100) : 0;
+                progress?.Report((pct, estBytes, total));
+            });
+
+            progress?.Report((100, total ?? 0, total));
+            mgr.ApplyUpdatesAndRestart(update.VelopackUpdateInfo);
+            return true;
+        }
+
+        // 2) المسار الاحتياطي (تحميل ملف التثبيت الكامل)
         if (string.IsNullOrWhiteSpace(update.DownloadUrl))
         {
             if (!string.IsNullOrWhiteSpace(update.ReleasePageUrl))

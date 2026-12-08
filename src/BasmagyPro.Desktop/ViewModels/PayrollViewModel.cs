@@ -20,14 +20,15 @@ public class PayrollPeriodOption
     public SalaryPeriod? Period { get; set; }
 }
 
-public class PayrollViewModel : ViewModelBase
+public class PayrollViewModel : ViewModelBase, IDisposable
 {
-    private readonly BasmagyDbContext _db;
+    private readonly IDbContextFactory<BasmagyDbContext> _dbFactory;
     private readonly PayrollEngine _payrollEngine;
     private readonly ExcelReportService _excelService;
     private readonly PdfReportService _pdfService;
     private readonly AuthService _auth;
     private readonly Action<string> _setStatus;
+    private readonly Action<DateTime, DateTime>? _calculateAttendanceForRange;
 
     public ObservableCollection<PayrollSummaryDto> PayrollRows { get; } = new();
 
@@ -47,9 +48,19 @@ public class PayrollViewModel : ViewModelBase
             if (SetProperty(ref _selectedPeriodOption, value) && value != null)
             {
                 if (value.Period == SalaryPeriod.Weekly)
-                    FromDate = DateTime.Today.AddDays(-6);
+                {
+                    var (from, to) = GetDefaultWorkWeek();
+                    FromDate = from;
+                    ToDate = to;
+                    PeriodTitle = $"أسبوع {from:MM-dd} إلى {to:MM-dd}";
+                }
                 else if (value.Period == SalaryPeriod.Monthly)
-                    FromDate = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+                {
+                    var (from, to) = DateRangeHelper.GetCurrentMonth();
+                    FromDate = from;
+                    ToDate = to;
+                    PeriodTitle = from.ToString("yyyy-MM");
+                }
             }
         }
     }
@@ -89,22 +100,24 @@ public class PayrollViewModel : ViewModelBase
     public ICommand ExportPayslipPdfCommand { get; }
 
     public PayrollViewModel(
-        BasmagyDbContext db,
+        IDbContextFactory<BasmagyDbContext> dbFactory,
         PayrollEngine payrollEngine,
         ExcelReportService excelService,
         PdfReportService pdfService,
         AuthService auth,
-        Action<string> setStatus)
+        Action<string> setStatus,
+        Action<DateTime, DateTime>? calculateAttendanceForRange = null)
     {
-        _db = db;
+        _dbFactory = dbFactory;
         _payrollEngine = payrollEngine;
         _excelService = excelService;
         _pdfService = pdfService;
         _auth = auth;
         _setStatus = setStatus;
+        _calculateAttendanceForRange = calculateAttendanceForRange;
 
         _selectedPeriodOption = PeriodOptions[0];
-        _auth.AuthStateChanged += () => OnPropertyChanged(nameof(IsAdmin));
+        _auth.AuthStateChanged += OnAuthStateChanged;
 
         CalculatePayrollCommand = new RelayCommand(_ => CalculatePayroll());
         ThisWeekCommand = new RelayCommand(_ => ApplyWeekFilter());
@@ -116,14 +129,39 @@ public class PayrollViewModel : ViewModelBase
         LoadData();
     }
 
+    private void OnAuthStateChanged() => OnPropertyChanged(nameof(IsAdmin));
+
+    public void Dispose()
+    {
+        _auth.AuthStateChanged -= OnAuthStateChanged;
+    }
+
+    private (DateTime From, DateTime To) GetDefaultWorkWeek()
+    {
+        using var db = _dbFactory.CreateDbContext();
+        var offDay = db.Shifts.AsNoTracking().Any()
+            ? db.Shifts.AsNoTracking().Select(s => s.WeeklyOffDay).First()
+            : DayOfWeek.Friday;
+        return DateRangeHelper.GetCurrentWorkWeek(null, offDay);
+    }
+
     public void LoadData()
     {
         // يتم تحديث الرواتب عند الضغط على حساب الرواتب أو الفلاتر السريعة
     }
 
+    public void ClearView()
+    {
+        PayrollRows.Clear();
+        SelectedPayrollRow = null;
+        TotalNetPayroll = 0m;
+        TotalDeductions = 0m;
+        TotalOvertime = 0m;
+    }
+
     private void ApplyWeekFilter()
     {
-        var (from, to) = DateRangeHelper.GetCurrentWorkWeek();
+        var (from, to) = GetDefaultWorkWeek();
         FromDate = from;
         ToDate = to;
         PeriodTitle = $"أسبوع {from:MM-dd} إلى {to:MM-dd}";
@@ -157,30 +195,72 @@ public class PayrollViewModel : ViewModelBase
             return;
         }
 
-        var empQuery = _db.Employees
-            .Include(e => e.Shift)
-            .Include(e => e.PayrollPolicy)
-            .AsNoTracking()
-            .Where(e => e.IsActive);
+        int rangeDays = (to.DayNumber - from.DayNumber) + 1;
 
-        if (SelectedPeriodOption.Period.HasValue)
-            empQuery = empQuery.Where(e => e.PayrollPolicy != null && e.PayrollPolicy.SalaryPeriod == SelectedPeriodOption.Period.Value);
+        List<Employee> employees;
+        List<DailyAttendance> attendances;
+        List<SalaryAdjustment> adjustments;
+        List<LeaveRecord> leaves;
 
-        var employees = empQuery.OrderBy(e => e.DeviceUserId).ToList();
-        var attendances = _db.DailyAttendances
-            .AsNoTracking()
-            .Where(a => a.WorkDate >= from && a.WorkDate <= to)
-            .ToList();
+        using (var db = _dbFactory.CreateDbContext())
+        {
+            var empQuery = db.Employees
+                .Include(e => e.Shift)
+                .Include(e => e.PayrollPolicy)
+                .AsNoTracking()
+                .Where(e => e.IsActive);
 
-        var adjustments = _db.SalaryAdjustments
-            .AsNoTracking()
-            .Where(a => a.Date >= from && a.Date <= to)
-            .ToList();
+            if (SelectedPeriodOption.Period.HasValue)
+                empQuery = empQuery.Where(e => e.PayrollPolicy != null && e.PayrollPolicy.SalaryPeriod == SelectedPeriodOption.Period.Value);
 
-        var leaves = _db.LeaveRecords
-            .AsNoTracking()
-            .Where(l => l.Date >= from && l.Date <= to)
-            .ToList();
+            employees = empQuery.OrderBy(e => e.DeviceUserId).ToList();
+
+            var empIds = employees.Select(e => e.Id).ToHashSet();
+            attendances = db.DailyAttendances
+                .AsNoTracking()
+                .Where(a => a.WorkDate >= from && a.WorkDate <= to && empIds.Contains(a.EmployeeId))
+                .ToList();
+
+            // التحقق مما إذا كان هناك موظفون لم يُحسب حضورهم لهذه الفترة
+            if (employees.Count > 0)
+            {
+                var coveredEmpIds = attendances.Select(a => a.EmployeeId).ToHashSet();
+                int missingAttCount = employees.Count(e => !coveredEmpIds.Contains(e.Id));
+                if (missingAttCount > 0 && _calculateAttendanceForRange != null)
+                {
+                    if (AppDialog.Confirm(
+                        $"لا توجد سجلات حضور محسوبة لعدد ({missingAttCount}) موظف خلال الفترة ({from:yyyy-MM-dd} إلى {to:yyyy-MM-dd}).\n\nهل تريد حساب الحضور تلقائياً أولاً لضمان دقة خصومات الغياب والتأخير؟",
+                        "تنبيه قبل حساب الرواتب"))
+                    {
+                        _calculateAttendanceForRange(FromDate, ToDate);
+                        attendances = db.DailyAttendances
+                            .AsNoTracking()
+                            .Where(a => a.WorkDate >= from && a.WorkDate <= to && empIds.Contains(a.EmployeeId))
+                            .ToList();
+                    }
+                }
+            }
+
+            adjustments = db.SalaryAdjustments
+                .AsNoTracking()
+                .Where(a => a.Date >= from && a.Date <= to)
+                .ToList();
+
+            leaves = db.LeaveRecords
+                .AsNoTracking()
+                .Where(l => l.Date >= from && l.Date <= to)
+                .ToList();
+        }
+
+        // تنبيه إذا كان هناك عدم تطابق واضح بين طول الفترة المحددة وفترة راتب بعض الموظفين (ثابت مع خصومات)
+        bool hasMonthlyInShortRange = rangeDays <= 10 && employees.Any(e =>
+            e.PayrollPolicy is { SalaryPeriod: SalaryPeriod.Monthly, CalculationMethod: SalaryCalculationMethod.FixedWithDeductions });
+        if (hasMonthlyInShortRange)
+        {
+            AppDialog.ShowWarning(
+                $"تنبيه: الفترة المحددة ({rangeDays} أيام) قصيرة وتحتوي على موظفين بنظام راتب شهري ثابت.\nيفضل اختيار فلتر \"أسبوعي فقط\" عند حساب الأسبوع، أو اختيار نطاق الشهر الكامل للموظفين الشهريين.",
+                "تنبيه تطابق الفترة");
+        }
 
         PayrollRows.Clear();
         foreach (var emp in employees)
@@ -227,7 +307,8 @@ public class PayrollViewModel : ViewModelBase
         };
         if (dlg.ShowDialog() != true) return;
 
-        var settings = _db.CompanySettings.AsNoTracking().FirstOrDefault();
+        using var db = _dbFactory.CreateDbContext();
+        var settings = db.CompanySettings.AsNoTracking().FirstOrDefault();
         var companyName = settings?.CompanyName ?? "شركتي";
         _pdfService.ExportPayrollToPdf(PayrollRows, dlg.FileName, companyName, PeriodTitle, settings?.LogoPath);
         _setStatus($"تم تصدير ملف PDF بنجاح: {dlg.FileName}");
@@ -246,7 +327,8 @@ public class PayrollViewModel : ViewModelBase
         };
         if (dlg.ShowDialog() != true) return;
 
-        var settings = _db.CompanySettings.AsNoTracking().FirstOrDefault();
+        using var db = _dbFactory.CreateDbContext();
+        var settings = db.CompanySettings.AsNoTracking().FirstOrDefault();
         var companyName = settings?.CompanyName ?? "شركتي";
         _pdfService.ExportPayslipToPdf(SelectedPayrollRow, dlg.FileName, companyName, PeriodTitle, settings?.LogoPath);
         _setStatus($"تم تصدير قسيمة راتب {SelectedPayrollRow.ArabicName} بنجاح.");

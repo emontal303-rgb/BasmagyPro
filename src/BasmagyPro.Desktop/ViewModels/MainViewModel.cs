@@ -13,13 +13,14 @@ using BasmagyPro.Domain.Enums;
 using BasmagyPro.Infrastructure.Backup;
 using BasmagyPro.Infrastructure.Export;
 using BasmagyPro.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Win32;
 
 namespace BasmagyPro.Desktop.ViewModels;
 
-public class MainViewModel : ViewModelBase
+public class MainViewModel : ViewModelBase, IDisposable
 {
-    private readonly BasmagyDbContext _db;
+    private readonly IDbContextFactory<BasmagyDbContext> _dbFactory;
     private readonly ZkAttLogParser _parser;
     private readonly ZkUserDatExporter _exporter;
     private readonly SqliteBackupService _backup;
@@ -32,6 +33,10 @@ public class MainViewModel : ViewModelBase
     private readonly AttendanceViewModel _attendanceVm;
     private readonly PayrollViewModel _payrollVm;
     private readonly SettingsAndBackupViewModel _settingsVm;
+
+    private bool _isImporting;
+    private int _isCheckingUsb;
+    private bool _disposed;
 
     private ViewModelBase _currentView;
     public ViewModelBase CurrentView
@@ -98,7 +103,7 @@ public class MainViewModel : ViewModelBase
     public ICommand BackupNowCommand { get; }
 
     public MainViewModel(
-        BasmagyDbContext db,
+        IDbContextFactory<BasmagyDbContext> dbFactory,
         ZkAttLogParser parser,
         ZkUserDatExporter exporter,
         SqliteBackupService backup,
@@ -109,17 +114,17 @@ public class MainViewModel : ViewModelBase
         CacheService cacheService,
         AuthService auth)
     {
-        _db = db;
+        _dbFactory = dbFactory;
         _parser = parser;
         _exporter = exporter;
         _backup = backup;
         _auth = auth;
 
-        _auth.AuthStateChanged += () => OnPropertyChanged(nameof(CurrentUserText));
+        _auth.AuthStateChanged += OnAuthStateChanged;
 
-        ImportUsbCommand = new RelayCommand(async _ => await ImportUsbAsync());
-        AutoImportUsbCommand = new RelayCommand(async _ => await AutoImportUsbAsync(), _ => IsUsbReady);
-        ExportUsersUsbCommand = new RelayCommand(async _ => await ExportUserDatAsync());
+        ImportUsbCommand = new RelayCommand(_ => _ = RunSafeImportAsync(ImportUsbAsync), _ => !_isImporting);
+        AutoImportUsbCommand = new RelayCommand(_ => _ = RunSafeImportAsync(AutoImportUsbAsync), _ => IsUsbReady && !_isImporting);
+        ExportUsersUsbCommand = new RelayCommand(_ => _ = RunSafeImportAsync(ExportUserDatAsync), _ => !_isImporting);
         BackupNowCommand = new RelayCommand(_ => CreateBackupNow());
         SwitchUserCommand = new RelayCommand(_ => OpenSwitchUserDialog());
 
@@ -132,24 +137,68 @@ public class MainViewModel : ViewModelBase
         NavigatePayrollCommand = new RelayCommand(_ => { CurrentView = _payrollVm!; ActiveSection = "Payroll"; _payrollVm!.LoadData(); });
         NavigateSettingsCommand = new RelayCommand(_ => { CurrentView = _settingsVm!; ActiveSection = "Settings"; _settingsVm!.LoadData(); });
 
-        _dashboardVm = new DashboardViewModel(_db, ImportUsbCommand, AutoImportUsbCommand, NavigateEmployeesCommand, NavigateAttendanceCommand, OpenEmployeeSettings);
-        _employeesVm = new EmployeesViewModel(_db, setStatus, SyncAttendanceFromRawPunches);
-        _shiftsVm = new ShiftsAndPoliciesViewModel(_db, _auth, setStatus);
-        _attendanceVm = new AttendanceViewModel(_db, attendanceEngine, excelService, _auth, setStatus);
-        _payrollVm = new PayrollViewModel(_db, payrollEngine, excelService, pdfService, _auth, setStatus);
-        _settingsVm = new SettingsAndBackupViewModel(_db, _backup, cacheService, _auth, setStatus, OpenSwitchUserDialog, OnFactoryReset, scale => UiScale = scale);
-        var savedScale = _db.CompanySettings.Select(s => s.UiScale).FirstOrDefault();
-        if (savedScale >= 0.8 && savedScale <= 1.25)
-            UiScale = savedScale;
+        _dashboardVm = new DashboardViewModel(_dbFactory, ImportUsbCommand, AutoImportUsbCommand, NavigateEmployeesCommand, NavigateAttendanceCommand, OpenEmployeeSettings);
+        _employeesVm = new EmployeesViewModel(_dbFactory, _auth, setStatus, SyncAttendanceFromRawPunches);
+        _shiftsVm = new ShiftsAndPoliciesViewModel(_dbFactory, _auth, setStatus);
+        _attendanceVm = new AttendanceViewModel(_dbFactory, attendanceEngine, excelService, _auth, setStatus);
+        _payrollVm = new PayrollViewModel(_dbFactory, payrollEngine, excelService, pdfService, _auth, setStatus, CalculateAttendanceForRange);
+        _settingsVm = new SettingsAndBackupViewModel(_dbFactory, _backup, cacheService, _auth, setStatus, OpenSwitchUserDialog, OnFactoryReset, OnDatabaseRestored, scale => UiScale = scale);
+
+        using (var db = _dbFactory.CreateDbContext())
+        {
+            var savedScale = db.CompanySettings.AsNoTracking().Select(s => s.UiScale).FirstOrDefault();
+            if (savedScale >= 0.8 && savedScale <= 1.25)
+                UiScale = savedScale;
+        }
 
         _currentView = _dashboardVm;
 
         _usbTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-        _usbTimer.Tick += (_, _) => CheckUsbDrives();
+        _usbTimer.Tick += OnUsbTimerTick;
         _usbTimer.Start();
-        CheckUsbDrives();
+        _ = CheckUsbDrivesAsync();
 
         _ = CheckForUpdatesOnStartupAsync();
+    }
+
+    private void OnAuthStateChanged() => OnPropertyChanged(nameof(CurrentUserText));
+
+    private void OnUsbTimerTick(object? sender, EventArgs e) => _ = CheckUsbDrivesAsync();
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+
+        _usbTimer.Stop();
+        _usbTimer.Tick -= OnUsbTimerTick;
+        _auth.AuthStateChanged -= OnAuthStateChanged;
+
+        _employeesVm.Dispose();
+        _shiftsVm.Dispose();
+        _attendanceVm.Dispose();
+        _payrollVm.Dispose();
+        _settingsVm.Dispose();
+    }
+
+    private async Task RunSafeImportAsync(Func<Task> action)
+    {
+        if (_isImporting) return;
+        _isImporting = true;
+        CommandManager.InvalidateRequerySuggested();
+        try
+        {
+            await action();
+        }
+        catch (Exception ex)
+        {
+            AppDialog.ShowError($"حدث خطأ أثناء العملية:\n{ex.Message}");
+        }
+        finally
+        {
+            _isImporting = false;
+            CommandManager.InvalidateRequerySuggested();
+        }
     }
 
     private async Task CheckForUpdatesOnStartupAsync()
@@ -157,18 +206,23 @@ public class MainViewModel : ViewModelBase
         try
         {
             await Task.Delay(2500);
+            if (_disposed) return;
             var result = await _updateService.CheckForUpdatesAsync();
-            if (!result.IsUpdateAvailable)
+            if (!result.IsUpdateAvailable || _disposed)
                 return;
 
-            await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
+            var app = System.Windows.Application.Current;
+            if (app == null) return;
+
+            await app.Dispatcher.InvokeAsync(() =>
             {
+                if (_disposed) return;
                 _settingsVm.ApplyUpdateCheckResult(result);
                 StatusMessage = $"يتوفر تحديث جديد للبرنامج: v{result.LatestVersion}";
 
                 var dlg = new UpdateAvailableDialog(result, _updateService)
                 {
-                    Owner = System.Windows.Application.Current.MainWindow
+                    Owner = app.MainWindow
                 };
                 dlg.ShowDialog();
             });
@@ -176,18 +230,34 @@ public class MainViewModel : ViewModelBase
         catch { }
     }
 
-    private void CheckUsbDrives()
+    private async Task CheckUsbDrivesAsync()
     {
+        if (_disposed || Interlocked.CompareExchange(ref _isCheckingUsb, 1, 0) != 0)
+            return;
+
         try
         {
-            var found = FindLatestUsbDatFiles().Count > 0;
+            bool found = await Task.Run(() =>
+            {
+                try { return FindLatestUsbDatFiles().Count > 0; }
+                catch { return false; }
+            });
+
+            if (_disposed) return;
             IsUsbReady = found;
             _dashboardVm.IsUsbReady = found;
         }
         catch
         {
-            IsUsbReady = false;
-            _dashboardVm.IsUsbReady = false;
+            if (!_disposed)
+            {
+                IsUsbReady = false;
+                _dashboardVm.IsUsbReady = false;
+            }
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _isCheckingUsb, 0);
         }
     }
 
@@ -229,9 +299,27 @@ public class MainViewModel : ViewModelBase
         ActiveSection = "Employees";
     }
 
+    private void CalculateAttendanceForRange(DateTime from, DateTime to)
+    {
+        _attendanceVm.FromDate = from;
+        _attendanceVm.ToDate = to;
+        _attendanceVm.CalculateAttendance();
+    }
+
     private void OnFactoryReset()
     {
         _dashboardVm.ClearView();
+        _payrollVm.ClearView();
+        _employeesVm.LoadData();
+        _shiftsVm.LoadData();
+        _attendanceVm.MarkDirty();
+        _attendanceVm.LoadData();
+    }
+
+    private void OnDatabaseRestored()
+    {
+        _dashboardVm.ClearView();
+        _payrollVm.ClearView();
         _employeesVm.LoadData();
         _shiftsVm.LoadData();
         _attendanceVm.MarkDirty();
@@ -252,11 +340,11 @@ public class MainViewModel : ViewModelBase
 
     private async Task AutoImportUsbAsync()
     {
-        var files = FindLatestUsbDatFiles();
+        var files = await Task.Run(FindLatestUsbDatFiles);
         if (files.Count == 0)
         {
             AppDialog.ShowWarning("لم يتم العثور على فلاشة متصلة تحتوي على ملفات بصمة (.dat).");
-            CheckUsbDrives();
+            _ = CheckUsbDrivesAsync();
             return;
         }
 
@@ -278,8 +366,14 @@ public class MainViewModel : ViewModelBase
 
     private async Task ImportFilesAsync(IEnumerable<string> filePaths)
     {
-        var defaultShift = _db.Shifts.First();
-        var defaultPolicy = _db.PayrollPolicies.First();
+        using var db = _dbFactory.CreateDbContext();
+        var defaultShift = db.Shifts.AsNoTracking().FirstOrDefault();
+        var defaultPolicy = db.PayrollPolicies.AsNoTracking().FirstOrDefault();
+        if (defaultShift == null || defaultPolicy == null)
+        {
+            AppDialog.ShowWarning("يرجى تعريف وردية وسياسة راتب افتراضية أولاً قبل الاستيراد.");
+            return;
+        }
 
         var userFiles = new List<string>();
         var attLogFiles = new List<string>();
@@ -301,10 +395,10 @@ public class MainViewModel : ViewModelBase
             {
                 if (u.DeviceUserId <= 0) continue;
                 var name = string.IsNullOrWhiteSpace(u.Name) ? $"موظف {u.DeviceUserId}" : u.Name.Trim();
-                var existing = _db.Employees.FirstOrDefault(e => e.DeviceUserId == u.DeviceUserId);
+                var existing = db.Employees.FirstOrDefault(e => e.DeviceUserId == u.DeviceUserId);
                 if (existing == null)
                 {
-                    _db.Employees.Add(new Employee
+                    db.Employees.Add(new Employee
                     {
                         DeviceUserId = u.DeviceUserId,
                         ArabicName = name,
@@ -312,9 +406,9 @@ public class MainViewModel : ViewModelBase
                         Department = "عام",
                         JobTitle = "موظف",
                         IsActive = true,
-                        SalaryPeriod = SalaryPeriod.Monthly,
-                        WorkingDaysPerPeriod = 26,
-                        CalculationMethod = SalaryCalculationMethod.FixedWithDeductions,
+                        SalaryPeriod = defaultPolicy.SalaryPeriod,
+                        WorkingDaysPerPeriod = Math.Max(1, defaultPolicy.WorkingDaysPerPeriod),
+                        CalculationMethod = defaultPolicy.CalculationMethod,
                         ShiftId = defaultShift.Id,
                         PayrollPolicyId = defaultPolicy.Id
                     });
@@ -338,7 +432,7 @@ public class MainViewModel : ViewModelBase
             }
         }
         if (userFiles.Count > 0)
-            await _db.SaveChangesAsync();
+            await db.SaveChangesAsync();
 
         int inserted = 0, duplicates = 0, invalid = 0, autoRegistered = 0;
         DateTime? batchMin = null, batchMax = null;
@@ -346,29 +440,51 @@ public class MainViewModel : ViewModelBase
 
         if (attLogFiles.Count > 0)
         {
-            var existingKeys = _db.RawPunchLogs
-                .Select(p => new { p.DeviceUserId, p.Timestamp })
-                .AsEnumerable()
-                .Select(x => (x.DeviceUserId, x.Timestamp))
-                .ToHashSet();
-
-            var knownEmpIds = _db.Employees.Select(e => e.DeviceUserId).ToHashSet();
-
+            // قراءة الملفات أولاً لتحديد النطاق الزمني بدلاً من تحميل كامل تاريخ قاعدة البيانات إلى الذاكرة
+            var parsedFiles = new List<(string FilePath, List<ZkPunchRecord> Records)>();
             foreach (var af in attLogFiles)
             {
                 var (records, inv) = await _parser.ParseFileAsync(af);
                 invalid += inv;
+                parsedFiles.Add((af, records));
+                foreach (var r in records)
+                {
+                    if (batchMin == null || r.Timestamp < batchMin) batchMin = r.Timestamp;
+                    if (batchMax == null || r.Timestamp > batchMax) batchMax = r.Timestamp;
+                }
+            }
+
+            HashSet<(int DeviceUserId, DateTime Timestamp)> existingKeys;
+            if (batchMin.HasValue && batchMax.HasValue)
+            {
+                var minFilter = batchMin.Value;
+                var maxFilter = batchMax.Value;
+                existingKeys = db.RawPunchLogs
+                    .AsNoTracking()
+                    .Where(p => p.Timestamp >= minFilter && p.Timestamp <= maxFilter)
+                    .Select(p => new { p.DeviceUserId, p.Timestamp })
+                    .AsEnumerable()
+                    .Select(x => (x.DeviceUserId, x.Timestamp))
+                    .ToHashSet();
+            }
+            else
+            {
+                existingKeys = new HashSet<(int, DateTime)>();
+            }
+
+            var knownEmpIds = db.Employees.AsNoTracking().Select(e => e.DeviceUserId).ToHashSet();
+
+            foreach (var (af, records) in parsedFiles)
+            {
                 int fileInserted = 0, fileDup = 0;
 
                 foreach (var r in records)
                 {
                     batchDeviceUserIds.Add(r.DeviceUserId);
-                    if (batchMin == null || r.Timestamp < batchMin) batchMin = r.Timestamp;
-                    if (batchMax == null || r.Timestamp > batchMax) batchMax = r.Timestamp;
 
                     if (!knownEmpIds.Contains(r.DeviceUserId))
                     {
-                        _db.Employees.Add(new Employee
+                        db.Employees.Add(new Employee
                         {
                             DeviceUserId = r.DeviceUserId,
                             ArabicName = $"موظف {r.DeviceUserId}",
@@ -376,9 +492,9 @@ public class MainViewModel : ViewModelBase
                             Department = "عام",
                             JobTitle = "موظف",
                             IsActive = true,
-                            SalaryPeriod = SalaryPeriod.Monthly,
-                            WorkingDaysPerPeriod = 26,
-                            CalculationMethod = SalaryCalculationMethod.FixedWithDeductions,
+                            SalaryPeriod = defaultPolicy.SalaryPeriod,
+                            WorkingDaysPerPeriod = Math.Max(1, defaultPolicy.WorkingDaysPerPeriod),
+                            CalculationMethod = defaultPolicy.CalculationMethod,
                             ShiftId = defaultShift.Id,
                             PayrollPolicyId = defaultPolicy.Id
                         });
@@ -393,7 +509,7 @@ public class MainViewModel : ViewModelBase
                         continue;
                     }
 
-                    _db.RawPunchLogs.Add(new RawPunchLog
+                    db.RawPunchLogs.Add(new RawPunchLog
                     {
                         DeviceUserId = r.DeviceUserId,
                         Timestamp = r.Timestamp,
@@ -406,7 +522,7 @@ public class MainViewModel : ViewModelBase
                     fileInserted++;
                 }
 
-                _db.ImportBatches.Add(new ImportBatch
+                db.ImportBatches.Add(new ImportBatch
                 {
                     SourceFileName = Path.GetFileName(af),
                     TotalRecords = records.Count,
@@ -415,17 +531,24 @@ public class MainViewModel : ViewModelBase
                 });
             }
 
-            await _db.SaveChangesAsync();
+            await db.SaveChangesAsync();
 
             if (batchMin.HasValue && batchMax.HasValue)
             {
-                _attendanceVm.FromDate = batchMin.Value.Date;
-                _attendanceVm.ToDate = batchMax.Value.Date;
+                // مراعاة البصمات الواقعة بعد منتصف الليل وقبل الحد الفاصل في أول يوم من الملف
+                var maxCutoff = db.Shifts.AsNoTracking().Select(s => s.DayCutoffTime).AsEnumerable().DefaultIfEmpty(new TimeSpan(6, 0, 0)).Max();
+                var calcFrom = batchMin.Value.TimeOfDay < maxCutoff
+                    ? batchMin.Value.Date.AddDays(-1)
+                    : batchMin.Value.Date;
+                var calcTo = batchMax.Value.Date;
+
+                _attendanceVm.FromDate = calcFrom;
+                _attendanceVm.ToDate = calcTo;
                 _attendanceVm.CalculateAttendance();
 
                 _dashboardVm.ShowBatchAttendance(
-                    DateOnly.FromDateTime(batchMin.Value),
-                    DateOnly.FromDateTime(batchMax.Value),
+                    DateOnly.FromDateTime(calcFrom),
+                    DateOnly.FromDateTime(calcTo),
                     batchDeviceUserIds);
             }
         }
@@ -447,16 +570,21 @@ public class MainViewModel : ViewModelBase
 
     private void SyncAttendanceFromRawPunches()
     {
-        if (!_db.RawPunchLogs.Any() || !_db.Employees.Any(e => e.IsActive))
+        using var db = _dbFactory.CreateDbContext();
+        if (!db.RawPunchLogs.AsNoTracking().Any() || !db.Employees.AsNoTracking().Any(e => e.IsActive))
             return;
 
-        var minD = _db.RawPunchLogs.Min(p => p.Timestamp).Date;
-        var maxD = _db.RawPunchLogs.Max(p => p.Timestamp).Date;
+        var minTs = db.RawPunchLogs.AsNoTracking().Min(p => p.Timestamp);
+        var maxTs = db.RawPunchLogs.AsNoTracking().Max(p => p.Timestamp);
+        var maxCutoff = db.Shifts.AsNoTracking().Select(s => s.DayCutoffTime).AsEnumerable().DefaultIfEmpty(new TimeSpan(6, 0, 0)).Max();
+        var minD = minTs.TimeOfDay < maxCutoff ? minTs.Date.AddDays(-1) : minTs.Date;
+        var maxD = maxTs.Date;
+
         _attendanceVm.FromDate = minD;
         _attendanceVm.ToDate = maxD;
         _attendanceVm.CalculateAttendance();
 
-        var ids = _db.Employees.Where(e => e.IsActive).Select(e => e.DeviceUserId).ToList();
+        var ids = db.Employees.AsNoTracking().Where(e => e.IsActive).Select(e => e.DeviceUserId).ToList();
         _dashboardVm.ShowBatchAttendance(DateOnly.FromDateTime(minD), DateOnly.FromDateTime(maxD), ids);
     }
 
@@ -470,10 +598,15 @@ public class MainViewModel : ViewModelBase
         };
         if (dlg.ShowDialog() != true) return;
 
-        var zkUsers = _db.Employees
-            .Where(e => e.IsActive)
-            .Select(e => new ZkUserRecord(e.DeviceUserId, e.EnglishDeviceName, 0, "", 0))
-            .ToList();
+        List<ZkUserRecord> zkUsers;
+        using (var db = _dbFactory.CreateDbContext())
+        {
+            zkUsers = db.Employees
+                .AsNoTracking()
+                .Where(e => e.IsActive)
+                .Select(e => new ZkUserRecord(e.DeviceUserId, e.EnglishDeviceName, 0, "", 0))
+                .ToList();
+        }
 
         await _exporter.ExportToFileAsync(dlg.FileName, zkUsers);
         StatusMessage = $"تم تصدير {zkUsers.Count} موظف إلى ملف user.dat بنجاح.";
@@ -481,7 +614,8 @@ public class MainViewModel : ViewModelBase
 
     private void CreateBackupNow()
     {
-        var folder = _db.CompanySettings.FirstOrDefault()?.BackupFolderPath;
+        using var db = _dbFactory.CreateDbContext();
+        var folder = db.CompanySettings.AsNoTracking().FirstOrDefault()?.BackupFolderPath;
         var path = _backup.CreateBackup(folder);
         StatusMessage = $"تم إنشاء نسخة احتياطية بنجاح في: {path}";
     }

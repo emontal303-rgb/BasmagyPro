@@ -22,15 +22,16 @@ public class BackupFileInfo : ViewModelBase
     public string SizeFormatted { get; set; } = string.Empty;
 }
 
-public class SettingsAndBackupViewModel : ViewModelBase
+public class SettingsAndBackupViewModel : ViewModelBase, IDisposable
 {
-    private readonly BasmagyDbContext _db;
+    private readonly IDbContextFactory<BasmagyDbContext> _dbFactory;
     private readonly SqliteBackupService _backupService;
     private readonly CacheService _cacheService;
     private readonly AuthService _auth;
     private readonly Action<string> _setStatus;
     private readonly Action _requestSwitchUser;
     private readonly Action? _onFactoryReset;
+    private readonly Action? _onDatabaseRestored;
     private readonly Action<double>? _onUiScaleChanged;
     private readonly GitHubUpdateService _updateService = new();
     private readonly LicenseService _licenseService = new();
@@ -162,29 +163,27 @@ public class SettingsAndBackupViewModel : ViewModelBase
     public ICommand OpenActivationCommand { get; }
 
     public SettingsAndBackupViewModel(
-        BasmagyDbContext db,
+        IDbContextFactory<BasmagyDbContext> dbFactory,
         SqliteBackupService backupService,
         CacheService cacheService,
         AuthService auth,
         Action<string> setStatus,
         Action requestSwitchUser,
         Action? onFactoryReset = null,
+        Action? onDatabaseRestored = null,
         Action<double>? onUiScaleChanged = null)
     {
-        _db = db;
+        _dbFactory = dbFactory;
         _backupService = backupService;
         _cacheService = cacheService;
         _auth = auth;
         _setStatus = setStatus;
         _requestSwitchUser = requestSwitchUser;
         _onFactoryReset = onFactoryReset;
+        _onDatabaseRestored = onDatabaseRestored;
         _onUiScaleChanged = onUiScaleChanged;
 
-        _auth.AuthStateChanged += () =>
-        {
-            OnPropertyChanged(nameof(IsAdmin));
-            OnPropertyChanged(nameof(CurrentUserDisplay));
-        };
+        _auth.AuthStateChanged += OnAuthStateChanged;
 
         BrowseLogoCommand = new RelayCommand(_ => BrowseLogo());
         BrowseBackupFolderCommand = new RelayCommand(_ => BrowseBackupFolder());
@@ -212,18 +211,32 @@ public class SettingsAndBackupViewModel : ViewModelBase
         LoadData();
     }
 
+    private void OnAuthStateChanged()
+    {
+        OnPropertyChanged(nameof(IsAdmin));
+        OnPropertyChanged(nameof(CurrentUserDisplay));
+    }
+
+    public void Dispose()
+    {
+        _auth.AuthStateChanged -= OnAuthStateChanged;
+    }
+
     public void LoadData()
     {
-        var settings = _db.CompanySettings.FirstOrDefault();
-        if (settings != null)
+        using (var db = _dbFactory.CreateDbContext())
         {
-            CompanyName = settings.CompanyName;
-            LogoPath = settings.LogoPath ?? string.Empty;
-            BackupFolderPath = string.IsNullOrWhiteSpace(settings.BackupFolderPath) ? AppPaths.BackupsFolder : settings.BackupFolderPath;
-            AutoBackupOnExit = settings.AutoBackupOnExit;
-            MaxBackupsToKeep = settings.MaxBackupsToKeep;
-            _zoomIndex = FindNearestZoomIndex(settings.UiScale);
-            NotifyZoomProperties();
+            var settings = db.CompanySettings.AsNoTracking().FirstOrDefault();
+            if (settings != null)
+            {
+                CompanyName = settings.CompanyName;
+                LogoPath = settings.LogoPath ?? string.Empty;
+                BackupFolderPath = string.IsNullOrWhiteSpace(settings.BackupFolderPath) ? AppPaths.BackupsFolder : settings.BackupFolderPath;
+                AutoBackupOnExit = settings.AutoBackupOnExit;
+                MaxBackupsToKeep = settings.MaxBackupsToKeep;
+                _zoomIndex = FindNearestZoomIndex(settings.UiScale);
+                NotifyZoomProperties();
+            }
         }
 
         LoadBackups();
@@ -376,11 +389,12 @@ public class SettingsAndBackupViewModel : ViewModelBase
 
         try
         {
-            var settings = _db.CompanySettings.FirstOrDefault();
+            using var db = _dbFactory.CreateDbContext();
+            var settings = db.CompanySettings.FirstOrDefault();
             if (settings != null)
             {
                 settings.UiScale = scale;
-                _db.SaveChanges();
+                db.SaveChanges();
             }
         }
         catch { }
@@ -431,7 +445,8 @@ public class SettingsAndBackupViewModel : ViewModelBase
     {
         var selectedId = SelectedAppUser?.Id;
         AppUsers.Clear();
-        foreach (var u in _db.AppUsers.AsNoTracking().OrderBy(x => x.Id))
+        using var db = _dbFactory.CreateDbContext();
+        foreach (var u in db.AppUsers.AsNoTracking().OrderBy(x => x.Id).ToList())
             AppUsers.Add(u);
 
         if (selectedId.HasValue)
@@ -443,7 +458,8 @@ public class SettingsAndBackupViewModel : ViewModelBase
     private void LoadAuditLogs()
     {
         RecentAuditLogs.Clear();
-        foreach (var log in _db.AuditLogs.AsNoTracking().OrderByDescending(l => l.CreatedAt).Take(30))
+        using var db = _dbFactory.CreateDbContext();
+        foreach (var log in db.AuditLogs.AsNoTracking().OrderByDescending(l => l.CreatedAt).Take(30).ToList())
             RecentAuditLogs.Add(log);
     }
 
@@ -471,14 +487,15 @@ public class SettingsAndBackupViewModel : ViewModelBase
         {
             BackupFolderPath = dlg.FolderName;
 
-            var settings = _db.CompanySettings.FirstOrDefault();
+            using var db = _dbFactory.CreateDbContext();
+            var settings = db.CompanySettings.FirstOrDefault();
             if (settings == null)
             {
                 settings = new CompanySettings();
-                _db.CompanySettings.Add(settings);
+                db.CompanySettings.Add(settings);
             }
             settings.BackupFolderPath = BackupFolderPath;
-            _db.SaveChanges();
+            db.SaveChanges();
             _setStatus($"تم تحديث وحفظ المجلد الرئيسي للنسخ الاحتياطية: {BackupFolderPath}");
             LoadBackups();
         }
@@ -492,17 +509,18 @@ public class SettingsAndBackupViewModel : ViewModelBase
             return;
         }
 
-        var settings = _db.CompanySettings.FirstOrDefault();
+        using var db = _dbFactory.CreateDbContext();
+        var settings = db.CompanySettings.FirstOrDefault();
         if (settings == null)
         {
             settings = new CompanySettings();
-            _db.CompanySettings.Add(settings);
+            db.CompanySettings.Add(settings);
         }
 
         settings.CompanyName = string.IsNullOrWhiteSpace(CompanyName) ? "شركتي" : CompanyName.Trim();
         settings.LogoPath = string.IsNullOrWhiteSpace(LogoPath) ? null : LogoPath.Trim();
 
-        _db.SaveChanges();
+        db.SaveChanges();
         _setStatus("تم حفظ إعدادات الشركة بنجاح.");
     }
 
@@ -514,11 +532,12 @@ public class SettingsAndBackupViewModel : ViewModelBase
             return;
         }
 
-        var settings = _db.CompanySettings.FirstOrDefault();
+        using var db = _dbFactory.CreateDbContext();
+        var settings = db.CompanySettings.FirstOrDefault();
         if (settings == null)
         {
             settings = new CompanySettings();
-            _db.CompanySettings.Add(settings);
+            db.CompanySettings.Add(settings);
         }
 
         settings.BackupFolderPath = string.IsNullOrWhiteSpace(BackupFolderPath) ? AppPaths.BackupsFolder : BackupFolderPath.Trim();
@@ -526,7 +545,7 @@ public class SettingsAndBackupViewModel : ViewModelBase
         settings.MaxBackupsToKeep = Math.Max(1, MaxBackupsToKeep);
         MaxBackupsToKeep = settings.MaxBackupsToKeep;
 
-        _db.SaveChanges();
+        db.SaveChanges();
         _setStatus("تم حفظ إعدادات النسخ الاحتياطي بنجاح.");
         LoadBackups();
     }
@@ -597,16 +616,22 @@ public class SettingsAndBackupViewModel : ViewModelBase
         try
         {
             _backupService.RestoreBackup(SelectedBackup.FullPath);
-            _db.ChangeTracker.Clear();
-            _db.AuditLogs.Add(new AuditLog
-            {
-                Username = _auth.CurrentUsername,
-                Action = "استعادة نسخة احتياطية",
-                Details = SelectedBackup.FileName
-            });
-            _db.SaveChanges();
 
-            AppDialog.ShowSuccess("تمت استعادة قاعدة البيانات بنجاح.");
+            using (var db = _dbFactory.CreateDbContext())
+            {
+                // ترقية بنية الجداول في حال كانت النسخة المستعادة من إصدار أقدم
+                App.EnsureSchemaUpToDate(db);
+                db.AuditLogs.Add(new AuditLog
+                {
+                    Username = _auth.CurrentUsername,
+                    Action = "استعادة نسخة احتياطية",
+                    Details = SelectedBackup.FileName
+                });
+                db.SaveChanges();
+            }
+
+            _onDatabaseRestored?.Invoke();
+            AppDialog.ShowSuccess("تمت استعادة قاعدة البيانات وتحديث جميع الشاشات بنجاح.");
             _setStatus($"تمت استعادة النسخة: {SelectedBackup.FileName}");
             LoadData();
         }
@@ -651,13 +676,16 @@ public class SettingsAndBackupViewModel : ViewModelBase
             }
         }
 
-        _db.AuditLogs.Add(new AuditLog
+        using (var db = _dbFactory.CreateDbContext())
         {
-            Username = _auth.CurrentUsername,
-            Action = "حذف نسخ احتياطية",
-            Details = $"تم حذف {deleted} نسخة احتياطية"
-        });
-        _db.SaveChanges();
+            db.AuditLogs.Add(new AuditLog
+            {
+                Username = _auth.CurrentUsername,
+                Action = "حذف نسخ احتياطية",
+                Details = $"تم حذف {deleted} نسخة احتياطية"
+            });
+            db.SaveChanges();
+        }
 
         _setStatus($"تم حذف {deleted} نسخة احتياطية بنجاح.");
         LoadBackups();
@@ -703,13 +731,16 @@ public class SettingsAndBackupViewModel : ViewModelBase
             }
         }
 
-        _db.AuditLogs.Add(new AuditLog
+        using (var db = _dbFactory.CreateDbContext())
         {
-            Username = _auth.CurrentUsername,
-            Action = "حذف أقدم النسخ الاحتياطية",
-            Details = $"تم حذف أقدم {deleted} نسخ احتياطية"
-        });
-        _db.SaveChanges();
+            db.AuditLogs.Add(new AuditLog
+            {
+                Username = _auth.CurrentUsername,
+                Action = "حذف أقدم النسخ الاحتياطية",
+                Details = $"تم حذف أقدم {deleted} نسخ احتياطية"
+            });
+            db.SaveChanges();
+        }
 
         _setStatus($"تم حذف أقدم {deleted} نسخ احتياطية بنجاح.");
         LoadBackups();
@@ -732,40 +763,44 @@ public class SettingsAndBackupViewModel : ViewModelBase
             return;
         }
 
-        var duplicate = _db.AppUsers.Any(u => u.Username.ToLower() == newName.ToLower() && u.Id != SelectedAppUser.Id);
-        if (duplicate)
+        AppUser? entity;
+        using (var db = _dbFactory.CreateDbContext())
         {
-            AppDialog.ShowWarning($"اسم المستخدم ({newName}) مستخدم بالفعل.", "تكرار");
-            return;
-        }
-
-        var entity = _db.AppUsers.FirstOrDefault(u => u.Id == SelectedAppUser.Id);
-        if (entity == null) return;
-
-        if (entity.Role == UserRole.Admin && EditUserRole != UserRole.Admin)
-        {
-            int adminCount = _db.AppUsers.Count(u => u.Role == UserRole.Admin);
-            if (adminCount <= 1)
+            var duplicate = db.AppUsers.Any(u => u.Username.ToLower() == newName.ToLower() && u.Id != SelectedAppUser.Id);
+            if (duplicate)
             {
-                AppDialog.ShowWarning("لا يمكن تغيير صلاحية المدير الوحيد في النظام.");
+                AppDialog.ShowWarning($"اسم المستخدم ({newName}) مستخدم بالفعل.", "تكرار");
                 return;
             }
+
+            entity = db.AppUsers.FirstOrDefault(u => u.Id == SelectedAppUser.Id);
+            if (entity == null) return;
+
+            if (entity.Role == UserRole.Admin && EditUserRole != UserRole.Admin)
+            {
+                int adminCount = db.AppUsers.Count(u => u.Role == UserRole.Admin);
+                if (adminCount <= 1)
+                {
+                    AppDialog.ShowWarning("لا يمكن تغيير صلاحية المدير الوحيد في النظام.");
+                    return;
+                }
+            }
+
+            var oldName = entity.Username;
+            entity.Username = newName;
+            entity.Role = EditUserRole;
+            bool passChanged = !string.IsNullOrWhiteSpace(EditNewPassword);
+            if (passChanged)
+                entity.PasswordHash = AuthService.HashPassword(EditNewPassword);
+
+            db.AuditLogs.Add(new AuditLog
+            {
+                Username = _auth.CurrentUsername,
+                Action = "تعديل بيانات مستخدم",
+                Details = $"المستخدم: {oldName} -> {entity.Username} | الصلاحية: {entity.Role}" + (passChanged ? " | تم تغيير كلمة المرور" : "")
+            });
+            db.SaveChanges();
         }
-
-        var oldName = entity.Username;
-        entity.Username = newName;
-        entity.Role = EditUserRole;
-        bool passChanged = !string.IsNullOrWhiteSpace(EditNewPassword);
-        if (passChanged)
-            entity.PasswordHash = AuthService.HashPassword(EditNewPassword);
-
-        _db.AuditLogs.Add(new AuditLog
-        {
-            Username = _auth.CurrentUsername,
-            Action = "تعديل بيانات مستخدم",
-            Details = $"المستخدم: {oldName} -> {entity.Username} | الصلاحية: {entity.Role}" + (passChanged ? " | تم تغيير كلمة المرور" : "")
-        });
-        _db.SaveChanges();
 
         _auth.RefreshCurrentUser(entity);
         EditNewPassword = string.Empty;
@@ -789,29 +824,32 @@ public class SettingsAndBackupViewModel : ViewModelBase
             return;
         }
 
-        if (_db.AppUsers.Any(u => u.Username.ToLower() == newName.ToLower()))
+        using (var db = _dbFactory.CreateDbContext())
         {
-            AppDialog.ShowWarning($"اسم المستخدم ({newName}) مسجل بالفعل.", "تكرار");
-            return;
+            if (db.AppUsers.Any(u => u.Username.ToLower() == newName.ToLower()))
+            {
+                AppDialog.ShowWarning($"اسم المستخدم ({newName}) مسجل بالفعل.", "تكرار");
+                return;
+            }
+
+            var user = new AppUser
+            {
+                Username = newName,
+                PasswordHash = AuthService.HashPassword(EditNewPassword),
+                Role = EditUserRole
+            };
+            db.AppUsers.Add(user);
+            db.AuditLogs.Add(new AuditLog
+            {
+                Username = _auth.CurrentUsername,
+                Action = "إضافة مستخدم جديد",
+                Details = $"{user.Username} ({user.Role})"
+            });
+            db.SaveChanges();
         }
 
-        var user = new AppUser
-        {
-            Username = newName,
-            PasswordHash = AuthService.HashPassword(EditNewPassword),
-            Role = EditUserRole
-        };
-        _db.AppUsers.Add(user);
-        _db.AuditLogs.Add(new AuditLog
-        {
-            Username = _auth.CurrentUsername,
-            Action = "إضافة مستخدم جديد",
-            Details = $"{user.Username} ({user.Role})"
-        });
-        _db.SaveChanges();
-
         EditNewPassword = string.Empty;
-        _setStatus($"تم إضافة المستخدم الجديد: {user.Username}");
+        _setStatus($"تم إضافة المستخدم الجديد: {newName}");
         LoadUsers();
         LoadAuditLogs();
     }
@@ -837,38 +875,41 @@ public class SettingsAndBackupViewModel : ViewModelBase
         }
         catch { }
 
-        _db.DailyAttendances.RemoveRange(_db.DailyAttendances);
-        _db.RawPunchLogs.RemoveRange(_db.RawPunchLogs);
-        _db.LeaveRecords.RemoveRange(_db.LeaveRecords);
-        _db.SalaryAdjustments.RemoveRange(_db.SalaryAdjustments);
-        _db.OfficialHolidays.RemoveRange(_db.OfficialHolidays);
-        _db.ImportBatches.RemoveRange(_db.ImportBatches);
-        _db.Employees.RemoveRange(_db.Employees);
-        _db.AuditLogs.RemoveRange(_db.AuditLogs);
-        _db.Shifts.RemoveRange(_db.Shifts);
-        _db.PayrollPolicies.RemoveRange(_db.PayrollPolicies);
-        _db.CompanySettings.RemoveRange(_db.CompanySettings);
-        _db.AppUsers.RemoveRange(_db.AppUsers);
-        _db.SaveChanges();
-
-        _db.Shifts.Add(new Shift { Name = "الوردية الرئيسية (12 ظهراً - 10 مساءً)" });
-        _db.PayrollPolicies.Add(new PayrollPolicy { Name = "اللائحة الافتراضية" });
-        _db.CompanySettings.Add(new CompanySettings { CompanyName = "شركتي" });
-        var adminUser = new AppUser
+        using (var db = _dbFactory.CreateDbContext())
         {
-            Username = "admin",
-            PasswordHash = AuthService.HashPassword("admin123"),
-            Role = UserRole.Admin
-        };
-        _db.AppUsers.AddRange(
-            adminUser,
-            new AppUser
+            db.DailyAttendances.RemoveRange(db.DailyAttendances);
+            db.RawPunchLogs.RemoveRange(db.RawPunchLogs);
+            db.LeaveRecords.RemoveRange(db.LeaveRecords);
+            db.SalaryAdjustments.RemoveRange(db.SalaryAdjustments);
+            db.OfficialHolidays.RemoveRange(db.OfficialHolidays);
+            db.ImportBatches.RemoveRange(db.ImportBatches);
+            db.Employees.RemoveRange(db.Employees);
+            db.AuditLogs.RemoveRange(db.AuditLogs);
+            db.Shifts.RemoveRange(db.Shifts);
+            db.PayrollPolicies.RemoveRange(db.PayrollPolicies);
+            db.CompanySettings.RemoveRange(db.CompanySettings);
+            db.AppUsers.RemoveRange(db.AppUsers);
+            db.SaveChanges();
+
+            db.Shifts.Add(new Shift { Name = "الوردية الرئيسية (12 ظهراً - 10 مساءً)" });
+            db.PayrollPolicies.Add(new PayrollPolicy { Name = "اللائحة الافتراضية" });
+            db.CompanySettings.Add(new CompanySettings { CompanyName = "شركتي" });
+            var adminUser = new AppUser
             {
-                Username = "user",
-                PasswordHash = AuthService.HashPassword("1234"),
-                Role = UserRole.User
-            });
-        _db.SaveChanges();
+                Username = "admin",
+                PasswordHash = AuthService.HashPassword("admin123"),
+                Role = UserRole.Admin
+            };
+            db.AppUsers.AddRange(
+                adminUser,
+                new AppUser
+                {
+                    Username = "user",
+                    PasswordHash = AuthService.HashPassword("1234"),
+                    Role = UserRole.User
+                });
+            db.SaveChanges();
+        }
 
         _auth.Login("admin", "admin123");
         _onFactoryReset?.Invoke();

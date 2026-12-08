@@ -2,13 +2,14 @@ namespace BasmagyPro.Desktop.Services;
 
 public static class DateRangeHelper
 {
-    public static (DateTime From, DateTime To) GetCurrentWorkWeek(DateTime? reference = null)
+    public static (DateTime From, DateTime To) GetCurrentWorkWeek(DateTime? reference = null, DayOfWeek weeklyOffDay = DayOfWeek.Friday)
     {
         var today = (reference ?? DateTime.Today).Date;
-        int daysSinceSaturday = ((int)today.DayOfWeek - (int)DayOfWeek.Saturday + 7) % 7;
-        var saturday = today.AddDays(-daysSinceSaturday);
-        var thursday = saturday.AddDays(5);
-        return (saturday, thursday);
+        var weekStartDay = (DayOfWeek)(((int)weeklyOffDay + 1) % 7);
+        int daysSinceStart = ((int)today.DayOfWeek - (int)weekStartDay + 7) % 7;
+        var start = today.AddDays(-daysSinceStart);
+        var end = start.AddDays(5);
+        return (start, end);
     }
 
     public static (DateTime From, DateTime To) GetCurrentMonth(DateTime? reference = null)

@@ -32,7 +32,7 @@ public partial class App : System.Windows.Application
         AppPaths.EnsureDirectoriesExist();
 
         var services = new ServiceCollection();
-        services.AddDbContext<BasmagyDbContext>(opt =>
+        services.AddDbContextFactory<BasmagyDbContext>(opt =>
             opt.UseSqlite($"Data Source={AppPaths.DatabasePath}"));
 
         services.AddSingleton<ZkAttLogParser>();
@@ -49,9 +49,9 @@ public partial class App : System.Windows.Application
 
         Services = services.BuildServiceProvider();
 
-        using (var scope = Services.CreateScope())
+        var dbFactory = Services.GetRequiredService<IDbContextFactory<BasmagyDbContext>>();
+        using (var db = dbFactory.CreateDbContext())
         {
-            var db = scope.ServiceProvider.GetRequiredService<BasmagyDbContext>();
             db.Database.EnsureCreated();
             EnsureSchemaUpToDate(db);
             SeedDefaults(db);
@@ -92,8 +92,13 @@ public partial class App : System.Windows.Application
         {
             if (Services != null)
             {
-                var db = Services.GetRequiredService<BasmagyDbContext>();
-                var settings = db.CompanySettings.AsNoTracking().FirstOrDefault();
+                var dbFactory = Services.GetRequiredService<IDbContextFactory<BasmagyDbContext>>();
+                CompanySettings? settings;
+                using (var db = dbFactory.CreateDbContext())
+                {
+                    settings = db.CompanySettings.AsNoTracking().FirstOrDefault();
+                }
+
                 if (settings is { AutoBackupOnExit: true })
                 {
                     var backupService = Services.GetRequiredService<SqliteBackupService>();
@@ -121,11 +126,15 @@ public partial class App : System.Windows.Application
         {
             // تجاهل أخطاء النسخ الاحتياطي عند الإغلاق حتى لا تمنع إغلاق التطبيق
         }
+        finally
+        {
+            (Services as IDisposable)?.Dispose();
+        }
 
         base.OnExit(e);
     }
 
-    private static void EnsureSchemaUpToDate(BasmagyDbContext db)
+    public static void EnsureSchemaUpToDate(BasmagyDbContext db)
     {
         db.Database.ExecuteSqlRaw(@"
             PRAGMA journal_mode=WAL;
@@ -148,10 +157,13 @@ public partial class App : System.Windows.Application
                 Notes TEXT NOT NULL
             );");
 
-        TryAddColumn(db, "PayrollPolicies", "SalaryPeriod", "INTEGER NOT NULL DEFAULT 1");
+        TryAddColumn(db, "PayrollPolicies", "SalaryPeriod", "INTEGER NOT NULL DEFAULT 2");
         TryAddColumn(db, "PayrollPolicies", "CalculationMethod", "INTEGER NOT NULL DEFAULT 1");
         TryAddColumn(db, "PayrollPolicies", "WorkingDaysPerPeriod", "INTEGER NOT NULL DEFAULT 26");
         TryAddColumn(db, "PayrollPolicies", "LateSlabsJson", "TEXT NULL");
+        TryAddColumn(db, "Employees", "SalaryPeriod", "INTEGER NOT NULL DEFAULT 2");
+        TryAddColumn(db, "Employees", "CalculationMethod", "INTEGER NOT NULL DEFAULT 1");
+        TryAddColumn(db, "Employees", "WorkingDaysPerPeriod", "INTEGER NOT NULL DEFAULT 26");
         TryAddColumn(db, "CompanySettings", "UiScale", "REAL NOT NULL DEFAULT 1.0");
     }
 

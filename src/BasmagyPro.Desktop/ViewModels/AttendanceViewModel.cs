@@ -37,9 +37,9 @@ public class AdjustmentDisplayItem
     public string Notes { get; set; } = string.Empty;
 }
 
-public class AttendanceViewModel : ViewModelBase
+public class AttendanceViewModel : ViewModelBase, IDisposable
 {
-    private readonly BasmagyDbContext _db;
+    private readonly IDbContextFactory<BasmagyDbContext> _dbFactory;
     private readonly AttendanceEngine _engine;
     private readonly ExcelReportService _excelService;
     private readonly AuthService _auth;
@@ -138,26 +138,26 @@ public class AttendanceViewModel : ViewModelBase
     public event Action? RecordsUpdated;
 
     public AttendanceViewModel(
-        BasmagyDbContext db,
+        IDbContextFactory<BasmagyDbContext> dbFactory,
         AttendanceEngine engine,
         ExcelReportService excelService,
         AuthService auth,
         Action<string> setStatus)
     {
-        _db = db;
+        _dbFactory = dbFactory;
         _engine = engine;
         _excelService = excelService;
         _auth = auth;
         _setStatus = setStatus;
 
-        _auth.AuthStateChanged += () => OnPropertyChanged(nameof(IsAdmin));
+        _auth.AuthStateChanged += OnAuthStateChanged;
 
         GroupedRecords = CollectionViewSource.GetDefaultView(Records);
         GroupedRecords.GroupDescriptions.Add(new PropertyGroupDescription(nameof(DailyAttendance.WorkDate)));
 
         CalculateAttendanceCommand = new RelayCommand(_ => CalculateAttendance());
         FilterCommand = new RelayCommand(_ => { LoadRecords(); LoadLeaves(); LoadAdjustments(); });
-        ThisWeekCommand = new RelayCommand(_ => ApplyDateRange(DateRangeHelper.GetCurrentWorkWeek()));
+        ThisWeekCommand = new RelayCommand(_ => ApplyDateRange(GetDefaultWorkWeek()));
         ThisMonthCommand = new RelayCommand(_ => ApplyDateRange(DateRangeHelper.GetCurrentMonth()));
         ClearEmployeeFilterCommand = new RelayCommand(_ => { FilterEmployee = null; LoadRecords(); });
         EditSelectedCommand = new RelayCommand(_ => EditSelected(), _ => SelectedRecord != null);
@@ -173,6 +173,22 @@ public class AttendanceViewModel : ViewModelBase
         LoadData();
     }
 
+    private void OnAuthStateChanged() => OnPropertyChanged(nameof(IsAdmin));
+
+    public void Dispose()
+    {
+        _auth.AuthStateChanged -= OnAuthStateChanged;
+    }
+
+    private (DateTime From, DateTime To) GetDefaultWorkWeek()
+    {
+        using var db = _dbFactory.CreateDbContext();
+        var offDay = db.Shifts.AsNoTracking().Select(s => s.WeeklyOffDay).FirstOrDefault();
+        if (!db.Shifts.AsNoTracking().Any())
+            offDay = DayOfWeek.Friday;
+        return DateRangeHelper.GetCurrentWorkWeek(null, offDay);
+    }
+
     public void MarkDirty() => _isDirty = true;
 
     public void EnsureLoaded()
@@ -184,10 +200,13 @@ public class AttendanceViewModel : ViewModelBase
     public void LoadData()
     {
         _isDirty = false;
-        var empList = _db.Employees.AsNoTracking().Where(e => e.IsActive).OrderBy(e => e.DeviceUserId).ToList();
-        Employees.Clear();
-        foreach (var emp in empList)
-            Employees.Add(emp);
+        using (var db = _dbFactory.CreateDbContext())
+        {
+            var empList = db.Employees.AsNoTracking().Where(e => e.IsActive).OrderBy(e => e.DeviceUserId).ToList();
+            Employees.Clear();
+            foreach (var emp in empList)
+                Employees.Add(emp);
+        }
 
         if (LeaveEmployee == null && Employees.Count > 0)
             LeaveEmployee = Employees[0];
@@ -205,9 +224,10 @@ public class AttendanceViewModel : ViewModelBase
         Adjustments.Clear();
         var from = DateOnly.FromDateTime(FromDate);
         var to = DateOnly.FromDateTime(ToDate);
-        var empMap = _db.Employees.AsNoTracking().ToDictionary(e => e.Id, e => e.ArabicName);
+        using var db = _dbFactory.CreateDbContext();
+        var empMap = db.Employees.AsNoTracking().ToDictionary(e => e.Id, e => e.ArabicName);
 
-        foreach (var a in _db.SalaryAdjustments.AsNoTracking().Where(x => x.Date >= from && x.Date <= to).OrderByDescending(x => x.Date))
+        foreach (var a in db.SalaryAdjustments.AsNoTracking().Where(x => x.Date >= from && x.Date <= to).OrderByDescending(x => x.Date).ToList())
         {
             Adjustments.Add(new AdjustmentDisplayItem
             {
@@ -239,7 +259,8 @@ public class AttendanceViewModel : ViewModelBase
             return;
         }
 
-        _db.SalaryAdjustments.Add(new SalaryAdjustment
+        using var db = _dbFactory.CreateDbContext();
+        db.SalaryAdjustments.Add(new SalaryAdjustment
         {
             EmployeeId = AdjustmentEmployee.Id,
             Date = DateOnly.FromDateTime(AdjustmentDate),
@@ -247,7 +268,7 @@ public class AttendanceViewModel : ViewModelBase
             Amount = AdjustmentAmount,
             Notes = AdjustmentNotes.Trim()
         });
-        _db.SaveChanges();
+        db.SaveChanges();
 
         AdjustmentAmount = 0;
         AdjustmentNotes = string.Empty;
@@ -257,11 +278,16 @@ public class AttendanceViewModel : ViewModelBase
 
     private void DeleteAdjustment(AdjustmentDisplayItem item)
     {
-        if (!_auth.IsAdmin) return;
-        var entity = _db.SalaryAdjustments.FirstOrDefault(a => a.Id == item.Id);
+        if (!_auth.IsAdmin)
+        {
+            AppDialog.ShowWarning("حذف السلف والمكافآت متاح لمدير النظام فقط.", "صلاحية غير كافية");
+            return;
+        }
+        using var db = _dbFactory.CreateDbContext();
+        var entity = db.SalaryAdjustments.FirstOrDefault(a => a.Id == item.Id);
         if (entity == null) return;
-        _db.SalaryAdjustments.Remove(entity);
-        _db.SaveChanges();
+        db.SalaryAdjustments.Remove(entity);
+        db.SaveChanges();
         LoadAdjustments();
         _setStatus("تم حذف البند المالي بنجاح.");
     }
@@ -269,7 +295,8 @@ public class AttendanceViewModel : ViewModelBase
     private void LoadHolidays()
     {
         Holidays.Clear();
-        foreach (var h in _db.OfficialHolidays.AsNoTracking().OrderByDescending(x => x.Date))
+        using var db = _dbFactory.CreateDbContext();
+        foreach (var h in db.OfficialHolidays.AsNoTracking().OrderByDescending(x => x.Date).ToList())
             Holidays.Add(h);
     }
 
@@ -288,7 +315,8 @@ public class AttendanceViewModel : ViewModelBase
         var from = DateOnly.FromDateTime(FromDate);
         var to = DateOnly.FromDateTime(ToDate);
 
-        var query = _db.DailyAttendances
+        using var db = _dbFactory.CreateDbContext();
+        var query = db.DailyAttendances
             .Include(a => a.Employee)
             .AsNoTracking()
             .Where(a => a.WorkDate >= from && a.WorkDate <= to);
@@ -309,9 +337,10 @@ public class AttendanceViewModel : ViewModelBase
         Leaves.Clear();
         var from = DateOnly.FromDateTime(FromDate);
         var to = DateOnly.FromDateTime(ToDate);
-        var empMap = _db.Employees.AsNoTracking().ToDictionary(e => e.Id, e => e.ArabicName);
+        using var db = _dbFactory.CreateDbContext();
+        var empMap = db.Employees.AsNoTracking().ToDictionary(e => e.Id, e => e.ArabicName);
 
-        var list = _db.LeaveRecords
+        var list = db.LeaveRecords
             .AsNoTracking()
             .Where(l => l.Date >= from && l.Date <= to)
             .OrderByDescending(l => l.Date)
@@ -341,9 +370,11 @@ public class AttendanceViewModel : ViewModelBase
             return;
         }
 
-        var employees = _db.Employees
+        using var db = _dbFactory.CreateDbContext();
+        var employees = db.Employees
             .Include(e => e.Shift)
             .Include(e => e.PayrollPolicy)
+            .AsNoTracking()
             .Where(e => e.IsActive)
             .ToList();
 
@@ -356,17 +387,17 @@ public class AttendanceViewModel : ViewModelBase
         // جلب البصمات الخام مع هامش يوم قبل وبعد لدعم الورديات الليلية
         var minTs = FromDate.Date.AddDays(-1);
         var maxTs = ToDate.Date.AddDays(2);
-        var rawPunches = _db.RawPunchLogs
+        var rawPunches = db.RawPunchLogs
             .AsNoTracking()
             .Where(p => p.Timestamp >= minTs && p.Timestamp <= maxTs)
             .ToList();
 
-        var leaves = _db.LeaveRecords
+        var leaves = db.LeaveRecords
             .AsNoTracking()
             .Where(l => l.Date >= from && l.Date <= to)
             .ToList();
 
-        var holidays = _db.OfficialHolidays
+        var holidays = db.OfficialHolidays
             .AsNoTracking()
             .Where(h => h.Date >= from && h.Date <= to)
             .ToList();
@@ -377,7 +408,7 @@ public class AttendanceViewModel : ViewModelBase
             if (emp.Shift == null || emp.PayrollPolicy == null) continue;
             var calculated = _engine.CalculateRange(emp, emp.Shift, emp.PayrollPolicy, rawPunches, leaves, from, to, holidays);
 
-            var existingMap = _db.DailyAttendances
+            var existingMap = db.DailyAttendances
                 .Where(a => a.EmployeeId == emp.Id && a.WorkDate >= from && a.WorkDate <= to)
                 .ToDictionary(a => a.WorkDate);
 
@@ -399,19 +430,24 @@ public class AttendanceViewModel : ViewModelBase
                 }
                 else
                 {
-                    _db.DailyAttendances.Add(item);
+                    db.DailyAttendances.Add(item);
                 }
                 updatedCount++;
             }
         }
 
-        _db.SaveChanges();
+        db.SaveChanges();
         LoadRecords();
         _setStatus($"تم حساب الحضور للفترة ({from:yyyy-MM-dd} إلى {to:yyyy-MM-dd}) — {updatedCount} سجل.");
     }
 
     private void EditSelected()
     {
+        if (!_auth.IsAdmin)
+        {
+            AppDialog.ShowWarning("التعديل اليدوي لسجلات الحضور متاح لمدير النظام فقط.", "صلاحية غير كافية");
+            return;
+        }
         if (SelectedRecord == null) return;
 
         var dialog = new EditAttendanceDialog(SelectedRecord)
@@ -420,7 +456,8 @@ public class AttendanceViewModel : ViewModelBase
         };
         if (dialog.ShowDialog() != true) return;
 
-        var entity = _db.DailyAttendances
+        using var db = _dbFactory.CreateDbContext();
+        var entity = db.DailyAttendances
             .Include(a => a.Employee)
             .ThenInclude(e => e!.Shift)
             .Include(a => a.Employee)
@@ -435,6 +472,9 @@ public class AttendanceViewModel : ViewModelBase
         DateTime? newOut = dialog.CheckOutTime.HasValue
             ? entity.WorkDate.ToDateTime(TimeOnly.FromTimeSpan(dialog.CheckOutTime.Value))
             : null;
+
+        if (entity.Employee?.Shift != null && newIn.HasValue && dialog.CheckInTime!.Value < entity.Employee.Shift.DayCutoffTime)
+            newIn = newIn.Value.AddDays(1);
 
         if (newIn.HasValue && newOut.HasValue && newOut.Value < newIn.Value)
             newOut = newOut.Value.AddDays(1);
@@ -451,17 +491,29 @@ public class AttendanceViewModel : ViewModelBase
             var policy = entity.Employee.PayrollPolicy;
             entity.WorkedMinutes = (int)Math.Max(0, (newOut.Value - newIn.Value).TotalMinutes);
 
-            var expectedStart = entity.WorkDate.ToDateTime(TimeOnly.FromTimeSpan(shift.StartTime));
-            var lateDiff = (int)(newIn.Value - expectedStart).TotalMinutes;
-            entity.LateMinutes = lateDiff > shift.GracePeriodMinutes ? lateDiff : 0;
+            var (expectedStart, expectedEnd) = AttendanceEngine.GetExpectedShiftWindow(entity.WorkDate, shift);
 
-            var expectedEnd = entity.WorkDate.ToDateTime(TimeOnly.FromTimeSpan(shift.EndTime));
-            if (shift.EndTime < shift.StartTime) expectedEnd = expectedEnd.AddDays(1);
+            int permMins = db.LeaveRecords
+                .AsNoTracking()
+                .Where(l => l.EmployeeId == entity.EmployeeId && l.Date == entity.WorkDate && l.Type == LeaveType.Permission)
+                .Sum(l => Math.Max(0, l.PermissionMinutes));
+
+            var lateDiff = (int)(newIn.Value - expectedStart).TotalMinutes;
+            int usedForLate = lateDiff > 0 ? Math.Min(lateDiff, permMins) : 0;
+            lateDiff -= usedForLate;
+            int remainingPerm = permMins - usedForLate;
+            entity.LateMinutes = lateDiff > Math.Max(0, shift.GracePeriodMinutes) ? lateDiff : 0;
+
             var earlyDiff = (int)(expectedEnd - newOut.Value).TotalMinutes;
+            if (earlyDiff > 0 && remainingPerm > 0)
+                earlyDiff = Math.Max(0, earlyDiff - remainingPerm);
             entity.EarlyLeaveMinutes = earlyDiff > 0 ? earlyDiff : 0;
 
+            int requiredShiftMinutes = (int)Math.Round(Math.Max(1.0, shift.RequiredDailyHours) * 60.0);
             var otDiff = (int)(newOut.Value - expectedEnd).TotalMinutes;
-            entity.OvertimeMinutes = otDiff >= policy.OvertimeMinThresholdMinutes ? otDiff : 0;
+            var netExtra = Math.Max(0, entity.WorkedMinutes - requiredShiftMinutes);
+            var effectiveOt = Math.Min(Math.Max(0, otDiff), netExtra);
+            entity.OvertimeMinutes = effectiveOt >= Math.Max(0, policy.OvertimeMinThresholdMinutes) ? effectiveOt : 0;
         }
         else
         {
@@ -471,20 +523,25 @@ public class AttendanceViewModel : ViewModelBase
             entity.OvertimeMinutes = 0;
         }
 
-        _db.AuditLogs.Add(new AuditLog
+        db.AuditLogs.Add(new AuditLog
         {
             Username = _auth.CurrentUsername,
             Action = "تعديل بصمة يدوي",
             Details = $"الموظف: {entity.Employee?.ArabicName} | التاريخ: {entity.WorkDate:yyyy-MM-dd} | السبب: {dialog.EditReason}"
         });
 
-        _db.SaveChanges();
+        db.SaveChanges();
         LoadRecords();
         _setStatus($"تم حفظ التعديل اليدوي لبصمة {entity.Employee?.ArabicName} وتسجيله في سجل المراجعة.");
     }
 
     private void AddLeave()
     {
+        if (!_auth.IsAdmin)
+        {
+            AppDialog.ShowWarning("تسجيل الإجازات والأذونات متاح لمدير النظام فقط.", "صلاحية غير كافية");
+            return;
+        }
         if (LeaveEmployee == null)
         {
             AppDialog.ShowWarning("يرجى اختيار الموظف.");
@@ -492,15 +549,18 @@ public class AttendanceViewModel : ViewModelBase
         }
 
         var date = DateOnly.FromDateTime(LeaveDate);
-        _db.LeaveRecords.Add(new LeaveRecord
+        using (var db = _dbFactory.CreateDbContext())
         {
-            EmployeeId = LeaveEmployee.Id,
-            Date = date,
-            Type = SelectedLeaveType,
-            PermissionMinutes = SelectedLeaveType == LeaveType.Permission ? Math.Max(0, PermissionMinutes) : 0,
-            Notes = LeaveNotes.Trim()
-        });
-        _db.SaveChanges();
+            db.LeaveRecords.Add(new LeaveRecord
+            {
+                EmployeeId = LeaveEmployee.Id,
+                Date = date,
+                Type = SelectedLeaveType,
+                PermissionMinutes = SelectedLeaveType == LeaveType.Permission ? Math.Max(0, PermissionMinutes) : 0,
+                Notes = LeaveNotes.Trim()
+            });
+            db.SaveChanges();
+        }
 
         LeaveNotes = string.Empty;
         PermissionMinutes = 0;
@@ -512,12 +572,23 @@ public class AttendanceViewModel : ViewModelBase
 
     private void DeleteLeave(LeaveDisplayItem item)
     {
-        var entity = _db.LeaveRecords.FirstOrDefault(l => l.Id == item.Id);
-        if (entity == null) return;
-        int empId = entity.EmployeeId;
-        var date = entity.Date;
-        _db.LeaveRecords.Remove(entity);
-        _db.SaveChanges();
+        if (!_auth.IsAdmin)
+        {
+            AppDialog.ShowWarning("حذف الإجازات متاح لمدير النظام فقط.", "صلاحية غير كافية");
+            return;
+        }
+        int empId;
+        DateOnly date;
+        using (var db = _dbFactory.CreateDbContext())
+        {
+            var entity = db.LeaveRecords.FirstOrDefault(l => l.Id == item.Id);
+            if (entity == null) return;
+            empId = entity.EmployeeId;
+            date = entity.Date;
+            db.LeaveRecords.Remove(entity);
+            db.SaveChanges();
+        }
+
         RecalculateEmployeeDate(empId, date);
         LoadLeaves();
         LoadRecords();
@@ -526,23 +597,25 @@ public class AttendanceViewModel : ViewModelBase
 
     private void RecalculateEmployeeDate(int employeeId, DateOnly date)
     {
-        var emp = _db.Employees
+        using var db = _dbFactory.CreateDbContext();
+        var emp = db.Employees
             .Include(e => e.Shift)
             .Include(e => e.PayrollPolicy)
+            .AsNoTracking()
             .FirstOrDefault(e => e.Id == employeeId);
         if (emp?.Shift == null || emp.PayrollPolicy == null) return;
 
-        var existing = _db.DailyAttendances.FirstOrDefault(a => a.EmployeeId == employeeId && a.WorkDate == date);
+        var existing = db.DailyAttendances.FirstOrDefault(a => a.EmployeeId == employeeId && a.WorkDate == date);
         if (existing is { IsManuallyEdited: true }) return;
 
         var minTs = date.ToDateTime(TimeOnly.MinValue).AddDays(-1);
         var maxTs = date.ToDateTime(TimeOnly.MinValue).AddDays(2);
-        var rawPunches = _db.RawPunchLogs
+        var rawPunches = db.RawPunchLogs
             .AsNoTracking()
             .Where(p => p.DeviceUserId == emp.DeviceUserId && p.Timestamp >= minTs && p.Timestamp <= maxTs)
             .ToList();
-        var leaves = _db.LeaveRecords.AsNoTracking().Where(l => l.EmployeeId == employeeId && l.Date == date).ToList();
-        var holidays = _db.OfficialHolidays.AsNoTracking().Where(h => h.Date == date).ToList();
+        var leaves = db.LeaveRecords.AsNoTracking().Where(l => l.EmployeeId == employeeId && l.Date == date).ToList();
+        var holidays = db.OfficialHolidays.AsNoTracking().Where(h => h.Date == date).ToList();
 
         var calculated = _engine.CalculateRange(emp, emp.Shift, emp.PayrollPolicy, rawPunches, leaves, date, date, holidays).FirstOrDefault();
         if (calculated == null) return;
@@ -560,9 +633,9 @@ public class AttendanceViewModel : ViewModelBase
         }
         else
         {
-            _db.DailyAttendances.Add(calculated);
+            db.DailyAttendances.Add(calculated);
         }
-        _db.SaveChanges();
+        db.SaveChanges();
     }
 
     private void DeleteRecordsInRange()
@@ -581,7 +654,8 @@ public class AttendanceViewModel : ViewModelBase
             return;
         }
 
-        var query = _db.DailyAttendances.Where(a => a.WorkDate >= from && a.WorkDate <= to);
+        using var db = _dbFactory.CreateDbContext();
+        var query = db.DailyAttendances.Where(a => a.WorkDate >= from && a.WorkDate <= to);
         if (FilterEmployee != null)
             query = query.Where(a => a.EmployeeId == FilterEmployee.Id);
 
@@ -602,14 +676,14 @@ public class AttendanceViewModel : ViewModelBase
             isDanger: true))
             return;
 
-        _db.DailyAttendances.RemoveRange(targets);
-        _db.AuditLogs.Add(new AuditLog
+        db.DailyAttendances.RemoveRange(targets);
+        db.AuditLogs.Add(new AuditLog
         {
             Username = _auth.CurrentUsername,
             Action = "حذف سجلات حضور",
             Details = $"تم حذف {targets.Count} سجل ({from:yyyy-MM-dd} إلى {to:yyyy-MM-dd}) - {scope}"
         });
-        _db.SaveChanges();
+        db.SaveChanges();
 
         LoadRecords();
         _setStatus($"تم حذف {targets.Count} سجل حضور للفترة المحددة بنجاح.");
@@ -617,24 +691,32 @@ public class AttendanceViewModel : ViewModelBase
 
     private void AddHoliday()
     {
+        if (!_auth.IsAdmin)
+        {
+            AppDialog.ShowWarning("إضافة العطلات الرسمية متاحة لمدير النظام فقط.", "صلاحية غير كافية");
+            return;
+        }
         if (string.IsNullOrWhiteSpace(HolidayName))
         {
             AppDialog.ShowWarning("يرجى إدخال اسم العطلة الرسمية.");
             return;
         }
         var date = DateOnly.FromDateTime(HolidayDate);
-        if (_db.OfficialHolidays.Any(h => h.Date == date))
+        using (var db = _dbFactory.CreateDbContext())
         {
-            AppDialog.ShowWarning($"التاريخ {date:yyyy-MM-dd} مسجل بالفعل كعطلة رسمية.");
-            return;
-        }
+            if (db.OfficialHolidays.Any(h => h.Date == date))
+            {
+                AppDialog.ShowWarning($"التاريخ {date:yyyy-MM-dd} مسجل بالفعل كعطلة رسمية.");
+                return;
+            }
 
-        _db.OfficialHolidays.Add(new OfficialHoliday
-        {
-            Date = date,
-            Name = HolidayName.Trim()
-        });
-        _db.SaveChanges();
+            db.OfficialHolidays.Add(new OfficialHoliday
+            {
+                Date = date,
+                Name = HolidayName.Trim()
+            });
+            db.SaveChanges();
+        }
         HolidayName = string.Empty;
         LoadHolidays();
         _setStatus($"تمت إضافة عطلة رسمية بتاريخ {date:yyyy-MM-dd}. أعد حساب الحضور لتطبيقها.");
@@ -642,10 +724,18 @@ public class AttendanceViewModel : ViewModelBase
 
     private void DeleteHoliday(OfficialHoliday item)
     {
-        var entity = _db.OfficialHolidays.FirstOrDefault(h => h.Id == item.Id);
-        if (entity == null) return;
-        _db.OfficialHolidays.Remove(entity);
-        _db.SaveChanges();
+        if (!_auth.IsAdmin)
+        {
+            AppDialog.ShowWarning("حذف العطلات الرسمية متاح لمدير النظام فقط.", "صلاحية غير كافية");
+            return;
+        }
+        using (var db = _dbFactory.CreateDbContext())
+        {
+            var entity = db.OfficialHolidays.FirstOrDefault(h => h.Id == item.Id);
+            if (entity == null) return;
+            db.OfficialHolidays.Remove(entity);
+            db.SaveChanges();
+        }
         LoadHolidays();
         _setStatus("تم حذف العطلة الرسمية.");
     }

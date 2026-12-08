@@ -11,10 +11,21 @@ namespace BasmagyPro.Desktop.ViewModels;
 
 public class DashboardViewModel : ViewModelBase
 {
-    private readonly BasmagyDbContext _db;
+    private readonly IDbContextFactory<BasmagyDbContext> _dbFactory;
 
-    public int TotalEmployees => _db.Employees.Count(e => e.IsActive);
-    public int TotalPunches => _db.RawPunchLogs.Count();
+    private int _totalEmployees;
+    public int TotalEmployees
+    {
+        get => _totalEmployees;
+        private set => SetProperty(ref _totalEmployees, value);
+    }
+
+    private int _totalPunches;
+    public int TotalPunches
+    {
+        get => _totalPunches;
+        private set => SetProperty(ref _totalPunches, value);
+    }
 
     public ObservableCollection<DailyAttendance> CurrentBatchAttendance { get; } = new();
     public ICollectionView GroupedBatchAttendance { get; }
@@ -50,14 +61,14 @@ public class DashboardViewModel : ViewModelBase
     public event Action? BatchUpdated;
 
     public DashboardViewModel(
-        BasmagyDbContext db,
+        IDbContextFactory<BasmagyDbContext> dbFactory,
         ICommand importUsbCommand,
         ICommand autoImportUsbCommand,
         ICommand goToEmployeesCommand,
         ICommand goToAttendanceCommand,
         Action<int> openEmployeeSettings)
     {
-        _db = db;
+        _dbFactory = dbFactory;
         ImportUsbCommand = importUsbCommand;
         AutoImportUsbCommand = autoImportUsbCommand;
         GoToEmployeesCommand = goToEmployeesCommand;
@@ -72,12 +83,15 @@ public class DashboardViewModel : ViewModelBase
                     openEmployeeSettings(SelectedAttendance.EmployeeId);
             },
             _ => SelectedAttendance != null);
+
+        RefreshCounts();
     }
 
     public void RefreshCounts()
     {
-        OnPropertyChanged(nameof(TotalEmployees));
-        OnPropertyChanged(nameof(TotalPunches));
+        using var db = _dbFactory.CreateDbContext();
+        TotalEmployees = db.Employees.AsNoTracking().Count(e => e.IsActive);
+        TotalPunches = db.RawPunchLogs.AsNoTracking().Count();
     }
 
     public void ShowBatchAttendance(DateOnly fromDate, DateOnly toDate, IEnumerable<int> deviceUserIds)
@@ -85,13 +99,17 @@ public class DashboardViewModel : ViewModelBase
         var idSet = deviceUserIds.ToHashSet();
         CurrentBatchAttendance.Clear();
 
-        var rows = _db.DailyAttendances
-            .Include(a => a.Employee)
-            .AsNoTracking()
-            .Where(a => a.WorkDate >= fromDate && a.WorkDate <= toDate && a.Employee != null && idSet.Contains(a.Employee.DeviceUserId))
-            .OrderBy(a => a.WorkDate)
-            .ThenBy(a => a.Employee!.DeviceUserId)
-            .ToList();
+        List<DailyAttendance> rows;
+        using (var db = _dbFactory.CreateDbContext())
+        {
+            rows = db.DailyAttendances
+                .Include(a => a.Employee)
+                .AsNoTracking()
+                .Where(a => a.WorkDate >= fromDate && a.WorkDate <= toDate && a.Employee != null && idSet.Contains(a.Employee.DeviceUserId))
+                .OrderBy(a => a.WorkDate)
+                .ThenBy(a => a.Employee!.DeviceUserId)
+                .ToList();
+        }
 
         foreach (var r in rows)
             CurrentBatchAttendance.Add(r);

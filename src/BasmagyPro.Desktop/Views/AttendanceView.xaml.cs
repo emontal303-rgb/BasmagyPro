@@ -13,16 +13,36 @@ public partial class AttendanceView : UserControl
     {
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
+        Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
     }
 
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
-        if (_subscribedVm != null)
-            _subscribedVm.RecordsUpdated -= OnRecordsUpdated;
+        Unsubscribe();
+        if (IsLoaded)
+            Subscribe();
+    }
 
+    private void OnLoaded(object sender, RoutedEventArgs e) => Subscribe();
+
+    private void OnUnloaded(object sender, RoutedEventArgs e) => Unsubscribe();
+
+    private void Subscribe()
+    {
+        Unsubscribe();
         _subscribedVm = DataContext as AttendanceViewModel;
         if (_subscribedVm != null)
             _subscribedVm.RecordsUpdated += OnRecordsUpdated;
+    }
+
+    private void Unsubscribe()
+    {
+        if (_subscribedVm != null)
+        {
+            _subscribedVm.RecordsUpdated -= OnRecordsUpdated;
+            _subscribedVm = null;
+        }
     }
 
     private void OnRecordsUpdated() => DataGridHelper.ForceRefreshLayout(RecordsGrid);

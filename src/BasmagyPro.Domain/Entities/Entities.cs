@@ -13,7 +13,7 @@ public class Shift
     public double RequiredDailyHours { get; set; } = 10.0;
     public int GracePeriodMinutes { get; set; } = 15;
     public DayOfWeek WeeklyOffDay { get; set; } = DayOfWeek.Friday;
-    public bool CrossesMidnight => EndTime < StartTime || EndTime >= new TimeSpan(23, 0, 0);
+    public bool CrossesMidnight => EndTime < StartTime;
 }
 
 public class PayrollPolicy

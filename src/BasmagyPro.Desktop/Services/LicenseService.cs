@@ -48,6 +48,9 @@ public class LicenseService
     private const string PublicKeyBase64 =
         "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAENoCzUpk/Rze9VvPC4wxBzY2Au2jvATG3JgbbJWqji9jEe0YbDhtxTIli6w7RUEvur07JqDtv1zz9M0vVvLKkvg==";
 
+    private const string RegistryMirrorSubKey = @"SOFTWARE\BasmagyPro";
+    private const string RegistryMirrorValueName = "AppState";
+
     private static string LicenseFilePath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "BasmagyPro",
@@ -77,7 +80,8 @@ public class LicenseService
             try
             {
                 using var hklm64 = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
-                machineGuid = hklm64.OpenSubKey(@"SOFTWARE\Microsoft\Cryptography")?.GetValue("MachineGuid")?.ToString() ?? "";
+                using var subKey = hklm64.OpenSubKey(@"SOFTWARE\Microsoft\Cryptography");
+                machineGuid = subKey?.GetValue("MachineGuid")?.ToString() ?? "";
             }
             catch { }
             raw = $"{machineGuid}|{Environment.ProcessorCount}|BasmagyPro-HW";
@@ -98,11 +102,15 @@ public class LicenseService
                 new ManagementScope("root\\CIMV2"),
                 new ObjectQuery($"SELECT {propertyName} FROM {wmiClass}"),
                 options);
-            foreach (var obj in searcher.Get())
+            using var collection = searcher.Get();
+            foreach (ManagementBaseObject obj in collection)
             {
-                var val = obj[propertyName]?.ToString()?.Trim();
-                if (!string.IsNullOrWhiteSpace(val))
-                    return val;
+                using (obj)
+                {
+                    var val = obj[propertyName]?.ToString()?.Trim();
+                    if (!string.IsNullOrWhiteSpace(val))
+                        return val;
+                }
             }
         }
         catch { }
@@ -126,6 +134,7 @@ public class LicenseService
     {
         string hwid = GetHardwareId();
         var data = LoadOrInitializeData();
+        var now = DateTime.UtcNow;
 
         if (!string.IsNullOrWhiteSpace(data.LicenseKey) &&
             VerifyLicenseKey(data.LicenseKey, hwid, out var payload, out _) &&
@@ -142,7 +151,26 @@ public class LicenseService
                 };
             }
 
-            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            // الحماية ضد إرجاع ساعة النظام للترخيص السنوي أيضاً
+            if (now < data.LastSeenUtc.AddHours(-2))
+            {
+                return new LicenseStatusInfo
+                {
+                    State = LicenseState.LicenseExpired,
+                    HardwareId = hwid,
+                    DaysRemaining = 0,
+                    ExpiryDate = payload.ExpiryDate,
+                    SummaryText = "تعذر التحقق من صلاحية الترخيص السنوي (تم رصد إرجاع في تاريخ النظام)"
+                };
+            }
+
+            if (now > data.LastSeenUtc)
+            {
+                data.LastSeenUtc = now;
+                SaveData(data);
+            }
+
+            var today = DateOnly.FromDateTime(now);
             if (today > payload.ExpiryDate)
             {
                 return new LicenseStatusInfo
@@ -167,7 +195,6 @@ public class LicenseService
         }
 
         // التحقق من الفترة التجريبية (7 أيام) + الحماية ضد إرجاع ساعة الجهاز
-        var now = DateTime.UtcNow;
         if (now < data.LastSeenUtc.AddHours(-2))
         {
             return new LicenseStatusInfo
@@ -225,6 +252,8 @@ public class LicenseService
 
         var data = LoadOrInitializeData();
         data.LicenseKey = rawKey.Trim();
+        if (DateTime.UtcNow > data.LastSeenUtc)
+            data.LastSeenUtc = DateTime.UtcNow;
         SaveData(data);
 
         message = payload.Type == "PERP"
@@ -341,28 +370,95 @@ public class LicenseService
         return SHA256.HashData(Encoding.UTF8.GetBytes($"{GetHardwareId()}|BasmagyPro-LocalStore-v1"));
     }
 
-    private static StoredLicenseData LoadOrInitializeData()
+    private static StoredLicenseData? DecryptBlob(byte[]? blob)
+    {
+        if (blob == null || blob.Length <= 28)
+            return null;
+        try
+        {
+            byte[] iv = blob[..12];
+            byte[] tag = blob[12..28];
+            byte[] cipher = blob[28..];
+            byte[] plain = new byte[cipher.Length];
+            using var aes = new AesGcm(GetStorageKey(), 16);
+            aes.Decrypt(iv, cipher, tag, plain);
+            var parsed = JsonSerializer.Deserialize<StoredLicenseData>(Encoding.UTF8.GetString(plain));
+            return parsed != null && parsed.FirstRunUtc != default ? parsed : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static byte[] EncryptData(StoredLicenseData data)
+    {
+        string json = JsonSerializer.Serialize(data);
+        byte[] plain = Encoding.UTF8.GetBytes(json);
+        byte[] iv = RandomNumberGenerator.GetBytes(12);
+        byte[] tag = new byte[16];
+        byte[] cipher = new byte[plain.Length];
+        using var aes = new AesGcm(GetStorageKey(), 16);
+        aes.Encrypt(iv, plain, cipher, tag);
+
+        byte[] blob = new byte[12 + 16 + cipher.Length];
+        Buffer.BlockCopy(iv, 0, blob, 0, 12);
+        Buffer.BlockCopy(tag, 0, blob, 12, 16);
+        Buffer.BlockCopy(cipher, 0, blob, 28, cipher.Length);
+        return blob;
+    }
+
+    private static StoredLicenseData? TryLoadFromFile()
     {
         try
         {
             if (File.Exists(LicenseFilePath))
-            {
-                byte[] blob = File.ReadAllBytes(LicenseFilePath);
-                if (blob.Length > 28)
-                {
-                    byte[] iv = blob[..12];
-                    byte[] tag = blob[12..28];
-                    byte[] cipher = blob[28..];
-                    byte[] plain = new byte[cipher.Length];
-                    using var aes = new AesGcm(GetStorageKey(), 16);
-                    aes.Decrypt(iv, cipher, tag, plain);
-                    var parsed = JsonSerializer.Deserialize<StoredLicenseData>(Encoding.UTF8.GetString(plain));
-                    if (parsed != null && parsed.FirstRunUtc != default)
-                        return parsed;
-                }
-            }
+                return DecryptBlob(File.ReadAllBytes(LicenseFilePath));
         }
         catch { }
+        return null;
+    }
+
+    private static StoredLicenseData? TryLoadFromRegistry()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(RegistryMirrorSubKey);
+            if (key?.GetValue(RegistryMirrorValueName) is byte[] bytes)
+                return DecryptBlob(bytes);
+        }
+        catch { }
+        return null;
+    }
+
+    private static StoredLicenseData LoadOrInitializeData()
+    {
+        var fileData = TryLoadFromFile();
+        var regData = TryLoadFromRegistry();
+
+        if (fileData != null && regData != null)
+        {
+            // دمج النسختين بأخذ أقدم تاريخ تشغيل وأحدث تاريخ مشاهدة لمنع التلاعب
+            var merged = new StoredLicenseData
+            {
+                FirstRunUtc = fileData.FirstRunUtc <= regData.FirstRunUtc ? fileData.FirstRunUtc : regData.FirstRunUtc,
+                LastSeenUtc = fileData.LastSeenUtc >= regData.LastSeenUtc ? fileData.LastSeenUtc : regData.LastSeenUtc,
+                LicenseKey = !string.IsNullOrWhiteSpace(fileData.LicenseKey) ? fileData.LicenseKey : regData.LicenseKey
+            };
+            return merged;
+        }
+
+        if (fileData != null)
+        {
+            SaveData(fileData); // مزامنة النسخة الاحتياطية في الريجستري
+            return fileData;
+        }
+
+        if (regData != null)
+        {
+            SaveData(regData); // استعادة ملف الترخيص المحذوف أو التالف من الريجستري
+            return regData;
+        }
 
         var fresh = new StoredLicenseData
         {
@@ -377,23 +473,19 @@ public class LicenseService
     {
         try
         {
+            byte[] blob = EncryptData(data);
+
             var dir = Path.GetDirectoryName(LicenseFilePath);
             if (!string.IsNullOrWhiteSpace(dir))
                 Directory.CreateDirectory(dir);
-
-            string json = JsonSerializer.Serialize(data);
-            byte[] plain = Encoding.UTF8.GetBytes(json);
-            byte[] iv = RandomNumberGenerator.GetBytes(12);
-            byte[] tag = new byte[16];
-            byte[] cipher = new byte[plain.Length];
-            using var aes = new AesGcm(GetStorageKey(), 16);
-            aes.Encrypt(iv, plain, cipher, tag);
-
-            byte[] blob = new byte[12 + 16 + cipher.Length];
-            Buffer.BlockCopy(iv, 0, blob, 0, 12);
-            Buffer.BlockCopy(tag, 0, blob, 12, 16);
-            Buffer.BlockCopy(cipher, 0, blob, 28, cipher.Length);
             File.WriteAllBytes(LicenseFilePath, blob);
+
+            try
+            {
+                using var key = Registry.CurrentUser.CreateSubKey(RegistryMirrorSubKey);
+                key?.SetValue(RegistryMirrorValueName, blob, RegistryValueKind.Binary);
+            }
+            catch { }
         }
         catch { }
     }

@@ -51,9 +51,12 @@ public partial class UpdateAvailableDialog : Window
             bool launched = await _updateService.DownloadAndInstallAsync(_update, progress);
             if (launched)
             {
-                DownloadStatusText.Text = "تم التحميل! جارٍ فتح معالج التثبيت...";
+                DownloadStatusText.Text = _update.VelopackUpdateInfo != null
+                    ? "تم التحميل! جارٍ تطبيق التحديث وإعادة التشغيل..."
+                    : "تم التحميل! جارٍ فتح معالج التثبيت...";
                 await Task.Delay(350);
-                System.Windows.Application.Current.Shutdown();
+                if (_update.VelopackUpdateInfo == null)
+                    System.Windows.Application.Current.Shutdown();
                 return;
             }
             Close();

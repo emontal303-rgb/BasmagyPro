@@ -33,7 +33,8 @@ public partial class LicenseActivationDialog : Window
     {
         if (_licenseService.TryActivate(LicenseKeyBox.Text, out var msg))
         {
-            AppDialog.ShowSuccess(msg, "تم التفعيل");
+            var successDlg = new LicenseActivatedDialog(msg, HardwareIdBox.Text) { Owner = this };
+            successDlg.ShowDialog();
             DialogResult = true;
             Close();
         }

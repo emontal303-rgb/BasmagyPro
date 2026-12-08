@@ -32,9 +32,9 @@ public class LateSlabItem : ViewModelBase
     public double PenaltyDays { get => _penaltyDays; set => SetProperty(ref _penaltyDays, value); }
 }
 
-public class ShiftsAndPoliciesViewModel : ViewModelBase
+public class ShiftsAndPoliciesViewModel : ViewModelBase, IDisposable
 {
-    private readonly BasmagyDbContext _db;
+    private readonly IDbContextFactory<BasmagyDbContext> _dbFactory;
     private readonly AuthService _auth;
     private readonly Action<string> _setStatus;
 
@@ -161,13 +161,13 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase
     public ICommand AddSlabCommand { get; }
     public ICommand RemoveSlabCommand { get; }
 
-    public ShiftsAndPoliciesViewModel(BasmagyDbContext db, AuthService auth, Action<string> setStatus)
+    public ShiftsAndPoliciesViewModel(IDbContextFactory<BasmagyDbContext> dbFactory, AuthService auth, Action<string> setStatus)
     {
-        _db = db;
+        _dbFactory = dbFactory;
         _auth = auth;
         _setStatus = setStatus;
 
-        _auth.AuthStateChanged += () => OnPropertyChanged(nameof(IsAdmin));
+        _auth.AuthStateChanged += OnAuthStateChanged;
 
         NewShiftCommand = new RelayCommand(_ => ResetShiftForm());
         SaveShiftCommand = new RelayCommand(_ => SaveShift());
@@ -179,14 +179,22 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase
         LoadData();
     }
 
+    private void OnAuthStateChanged() => OnPropertyChanged(nameof(IsAdmin));
+
+    public void Dispose()
+    {
+        _auth.AuthStateChanged -= OnAuthStateChanged;
+    }
+
     public void LoadData()
     {
+        using var db = _dbFactory.CreateDbContext();
         Shifts.Clear();
-        foreach (var s in _db.Shifts.AsNoTracking().OrderBy(x => x.Id))
+        foreach (var s in db.Shifts.AsNoTracking().OrderBy(x => x.Id).ToList())
             Shifts.Add(s);
 
         Policies.Clear();
-        foreach (var p in _db.PayrollPolicies.AsNoTracking().OrderBy(x => x.Id))
+        foreach (var p in db.PayrollPolicies.AsNoTracking().OrderBy(x => x.Id).ToList())
             Policies.Add(p);
 
         if (Shifts.Count > 0 && !_editingShiftId.HasValue)
@@ -239,13 +247,22 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase
             return;
         }
 
+        using var db = _dbFactory.CreateDbContext();
         Shift entity;
         if (_editingShiftId.HasValue)
-            entity = _db.Shifts.First(x => x.Id == _editingShiftId.Value);
+        {
+            var existing = db.Shifts.FirstOrDefault(x => x.Id == _editingShiftId.Value);
+            if (existing == null)
+            {
+                LoadData();
+                return;
+            }
+            entity = existing;
+        }
         else
         {
             entity = new Shift();
-            _db.Shifts.Add(entity);
+            db.Shifts.Add(entity);
         }
 
         entity.Name = ShiftName.Trim();
@@ -256,13 +273,13 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase
         entity.GracePeriodMinutes = Math.Max(0, GracePeriodMinutes);
         entity.WeeklyOffDay = WeeklyOffDay;
 
-        _db.AuditLogs.Add(new AuditLog
+        db.AuditLogs.Add(new AuditLog
         {
             Username = _auth.CurrentUsername,
             Action = "تعديل/إضافة وردية",
             Details = $"{entity.Name} ({start:hh\\:mm} - {end:hh\\:mm})"
         });
-        _db.SaveChanges();
+        db.SaveChanges();
         _setStatus($"تم حفظ الوردية: {entity.Name}");
         LoadData();
     }
@@ -364,14 +381,28 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase
             AppDialog.ShowWarning("يرجى إدخال اسم السياسة.");
             return;
         }
+        if (OvertimeMultiplier < 0 || OvertimeMinThresholdMinutes < 0 || MissingPunchPenaltyDays < 0 || AbsentPenaltyDays < 0)
+        {
+            AppDialog.ShowWarning("قيم معامل الإضافي والخصومات والحد الأدنى لا يمكن أن تكون سالبة.", "بيانات غير صالحة");
+            return;
+        }
 
+        using var db = _dbFactory.CreateDbContext();
         PayrollPolicy entity;
         if (_editingPolicyId.HasValue)
-            entity = _db.PayrollPolicies.First(x => x.Id == _editingPolicyId.Value);
+        {
+            var existing = db.PayrollPolicies.FirstOrDefault(x => x.Id == _editingPolicyId.Value);
+            if (existing == null)
+            {
+                LoadData();
+                return;
+            }
+            entity = existing;
+        }
         else
         {
             entity = new PayrollPolicy();
-            _db.PayrollPolicies.Add(entity);
+            db.PayrollPolicies.Add(entity);
         }
 
         entity.Name = PolicyName.Trim();
@@ -379,10 +410,10 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase
         entity.WorkingDaysPerPeriod = Math.Max(1, WorkingDaysPerPeriod);
         entity.CalculationMethod = PolicyCalculationMethod;
         entity.LateDeductionMode = LateDeductionMode;
-        entity.OvertimeMultiplier = OvertimeMultiplier;
-        entity.OvertimeMinThresholdMinutes = OvertimeMinThresholdMinutes;
-        entity.MissingPunchPenaltyDays = MissingPunchPenaltyDays;
-        entity.AbsentPenaltyDays = AbsentPenaltyDays;
+        entity.OvertimeMultiplier = Math.Max(0.0, OvertimeMultiplier);
+        entity.OvertimeMinThresholdMinutes = Math.Max(0, OvertimeMinThresholdMinutes);
+        entity.MissingPunchPenaltyDays = Math.Max(0.0, MissingPunchPenaltyDays);
+        entity.AbsentPenaltyDays = Math.Max(0.0, AbsentPenaltyDays);
         var orderedSlabs = LateSlabs
             .Where(s => s.MaxMinutes > 0)
             .OrderBy(s => s.MaxMinutes)
@@ -400,13 +431,25 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase
         entity.Slab2MaxMinutes = orderedSlabs.Count > 1 ? orderedSlabs[1].MaxMinutes : orderedSlabs[0].MaxMinutes;
         entity.Slab2PenaltyDays = orderedSlabs.Count > 1 ? orderedSlabs[1].PenaltyDays : orderedSlabs[0].PenaltyDays;
 
-        _db.AuditLogs.Add(new AuditLog
+        // مزامنة إعدادات الفترة للموظفين المرتبطين بهذه السياسة
+        if (_editingPolicyId.HasValue)
+        {
+            var linkedEmployees = db.Employees.Where(e => e.PayrollPolicyId == entity.Id).ToList();
+            foreach (var emp in linkedEmployees)
+            {
+                emp.SalaryPeriod = entity.SalaryPeriod;
+                emp.WorkingDaysPerPeriod = entity.WorkingDaysPerPeriod;
+                emp.CalculationMethod = entity.CalculationMethod;
+            }
+        }
+
+        db.AuditLogs.Add(new AuditLog
         {
             Username = _auth.CurrentUsername,
             Action = "تعديل/إضافة سياسة خصم",
             Details = entity.Name
         });
-        _db.SaveChanges();
+        db.SaveChanges();
         _setStatus($"تم حفظ سياسة الخصم: {entity.Name}");
         LoadData();
     }

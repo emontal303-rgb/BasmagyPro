@@ -1,3 +1,4 @@
+using System.Text;
 using Microsoft.Data.Sqlite;
 using BasmagyPro.Infrastructure.Persistence;
 
@@ -5,6 +6,8 @@ namespace BasmagyPro.Infrastructure.Backup;
 
 public class SqliteBackupService
 {
+    private static readonly byte[] SqliteHeaderMagic = Encoding.ASCII.GetBytes("SQLite format 3\0");
+
     public string CreateBackup(string? targetFolder = null)
     {
         var folder = string.IsNullOrWhiteSpace(targetFolder) ? AppPaths.BackupsFolder : targetFolder;
@@ -42,11 +45,17 @@ public class SqliteBackupService
         if (!File.Exists(backupFilePath))
             throw new FileNotFoundException("ملف النسخة الاحتياطية غير موجود.", backupFilePath);
 
+        if (!IsValidSqliteFile(backupFilePath))
+            throw new InvalidDataException("الملف المحدد ليس قاعدة بيانات SQLite صالحة.");
+
         // أخذ نسخة أمان قبل الاستعادة
         if (File.Exists(AppPaths.DatabasePath))
             CreateBackup(Path.Combine(AppPaths.BackupsFolder, "PreRestore"));
 
+        // تحرير جميع الاتصالات المفتوحة قبل استبدال ملف القاعدة
         SqliteConnection.ClearAllPools();
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
 
         // إزالة ملفات WAL/SHM القديمة حتى لا تُطبّق على النسخة المستعادة
         foreach (var suffix in new[] { "-wal", "-shm" })
@@ -57,5 +66,22 @@ public class SqliteBackupService
         }
 
         File.Copy(backupFilePath, AppPaths.DatabasePath, overwrite: true);
+    }
+
+    private static bool IsValidSqliteFile(string filePath)
+    {
+        try
+        {
+            using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            if (fs.Length < SqliteHeaderMagic.Length)
+                return false;
+            var header = new byte[SqliteHeaderMagic.Length];
+            int read = fs.Read(header, 0, header.Length);
+            return read == SqliteHeaderMagic.Length && header.SequenceEqual(SqliteHeaderMagic);
+        }
+        catch
+        {
+            return false;
+        }
     }
 }

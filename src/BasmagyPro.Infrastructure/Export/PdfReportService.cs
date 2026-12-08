@@ -63,7 +63,7 @@ public class PdfReportService
                 page.Size(PageSizes.A4.Landscape());
                 page.Margin(20);
                 page.ContentFromRightToLeft();
-                page.DefaultTextStyle(x => x.FontFamily("Cairo").FontSize(10));
+                page.DefaultTextStyle(x => x.FontFamily("Cairo").FontSize(9));
 
                 page.Header().BorderBottom(1).BorderColor("#CBD5E1").PaddingBottom(8).Row(row =>
                 {
@@ -84,22 +84,24 @@ public class PdfReportService
                 {
                     table.ColumnsDefinition(cols =>
                     {
-                        cols.ConstantColumn(38);
-                        cols.RelativeColumn(1.8f);
-                        cols.RelativeColumn(1);
-                        cols.RelativeColumn(0.8f);
-                        cols.RelativeColumn(0.8f);
-                        cols.RelativeColumn(0.8f);
-                        cols.RelativeColumn(0.9f);
-                        cols.RelativeColumn(0.9f);
-                        cols.RelativeColumn(1);
-                        cols.RelativeColumn(1);
+                        cols.ConstantColumn(34);
+                        cols.RelativeColumn(1.7f);
+                        cols.RelativeColumn(0.95f);
+                        cols.RelativeColumn(0.65f);
+                        cols.RelativeColumn(0.65f);
+                        cols.RelativeColumn(0.65f);
+                        cols.RelativeColumn(0.85f);
+                        cols.RelativeColumn(0.85f);
+                        cols.RelativeColumn(0.85f);
+                        cols.RelativeColumn(0.85f);
+                        cols.RelativeColumn(0.95f);
+                        cols.RelativeColumn(1.0f);
                     });
 
                     table.Header(h =>
                     {
-                        foreach (var title in new[] { "الكود", "الاسم", "الأساسي", "حضور", "غياب", "إجازات", "المكافآت", "السلف", "الخصومات", "الصافي" })
-                            h.Cell().Background("#1B365D").Padding(5).Text(title).FontColor(Colors.White).Bold();
+                        foreach (var title in new[] { "الكود", "الاسم", "الأساسي", "حضور", "غياب", "إجازات", "الإضافي", "المكافآت", "السلف", "الجزاءات", "الخصومات", "الصافي" })
+                            h.Cell().Background("#1B365D").Padding(4).Text(title).FontColor(Colors.White).Bold();
                     });
 
                     foreach (var r in list)
@@ -110,8 +112,10 @@ public class PdfReportService
                         table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text(r.PresentDays.ToString());
                         table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text(r.AbsentDays.ToString());
                         table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text(r.LeaveDays.ToString());
+                        table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text($"{r.OvertimeAmount:N2}");
                         table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text($"{r.BonusAmount:N2}");
                         table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text($"{r.AdvancesAmount:N2}");
+                        table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text($"{r.PenaltiesAmount:N2}");
                         table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text($"{r.TotalDeductions:N2}");
                         table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text($"{r.NetSalary:N2}").Bold();
                     }
@@ -192,8 +196,9 @@ public class PdfReportService
                         }
 
                         AddRow("الراتب الأساسي", $"{row.BaseSalary:N2}", "أيام الحضور / الغياب", $"{row.PresentDays} / {row.AbsentDays}");
-                        AddRow("بدل الإضافي", $"{row.OvertimeAmount:N2}", "تأخير (د) / نقص بصمة", $"{row.TotalLateMinutes} / {row.MissingPunchDays}");
-                        AddRow("المكافآت", $"{row.BonusAmount:N2}", "إجمالي الخصومات والسلف", $"{row.TotalDeductions:N2}");
+                        AddRow("بدل الإضافي", $"{row.OvertimeAmount:N2}", "تأخير / انصراف مبكر (د)", $"{row.TotalLateMinutes} / {row.TotalEarlyLeaveMinutes}");
+                        AddRow("المكافآت", $"{row.BonusAmount:N2}", "السلف / الجزاءات", $"{row.AdvancesAmount:N2} / {row.PenaltiesAmount:N2}");
+                        AddRow("نقص البصمة (أيام)", $"{row.MissingPunchDays}", "إجمالي الخصومات والسلف", $"{row.TotalDeductions:N2}");
                     });
 
                     col.Item().PaddingTop(12).Background("#EFF6FF").Border(1).BorderColor("#93C5FD").Padding(10)

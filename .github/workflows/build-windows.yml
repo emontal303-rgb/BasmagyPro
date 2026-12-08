@@ -1,4 +1,4 @@
-name: Build Windows Installer
+name: Build Windows Installer (Velopack Delta)
 
 on:
   push:
@@ -24,52 +24,62 @@ jobs:
       - name: Restore & Run Unit Tests
         run: dotnet test tests/BasmagyPro.UnitTests/BasmagyPro.UnitTests.csproj -c Release
 
-      - name: Publish Portable EXE
-        shell: pwsh
-        run: |
-          dotnet publish src/BasmagyPro.Desktop/BasmagyPro.Desktop.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o Release
-          if (Test-Path "Release/LatoFont") { Remove-Item "Release/LatoFont" -Recurse -Force }
-          Move-Item "Release/BasmagyPro.Desktop.exe" "Release/BasmagyPro_Portable.exe" -Force
-
-      - name: Build Windows Setup EXE (Inno Setup)
-        shell: pwsh
-        run: |
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) {
-            $iscc = "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
-          }
-          if (-not (Test-Path $iscc)) {
-            choco install innosetup -y
-            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          }
-          & $iscc "installer\BasmagyPro.iss"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
       - name: Read Version
         id: version
         shell: pwsh
         run: |
           $csproj = Get-Content "src/BasmagyPro.Desktop/BasmagyPro.Desktop.csproj" -Raw
           if ($csproj -match '<Version>([^<]+)</Version>') {
-            echo "tag=v$($Matches[1])" >> $env:GITHUB_OUTPUT
+            $ver = $Matches[1]
           } else {
-            echo "tag=v1.0.0" >> $env:GITHUB_OUTPUT
+            $ver = "1.0.0"
+          }
+          echo "ver=$ver" >> $env:GITHUB_OUTPUT
+          echo "tag=v$ver" >> $env:GITHUB_OUTPUT
+
+      - name: Install Velopack CLI (vpk)
+        run: dotnet tool install -g vpk
+
+      - name: Publish App Directory for Delta Packaging
+        run: dotnet publish src/BasmagyPro.Desktop/BasmagyPro.Desktop.csproj -c Release -r win-x64 --self-contained true -p:DebugType=None -p:DebugSymbols=false -o publish_vp
+
+      - name: Download Previous Release for Delta Generation
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path Release_vp | Out-Null
+          try {
+            vpk download github --repoUrl "https://github.com/emontal303-rgb/BasmagyPro" --outputDir Release_vp
+          } catch {
+            Write-Host "No previous Velopack release found; creating full package."
+          }
+
+      - name: Pack Velopack Setup & Delta Packages
+        shell: pwsh
+        run: |
+          vpk pack `
+            --packId BasmagyPro `
+            --packVersion "${{ steps.version.outputs.ver }}" `
+            --packDir publish_vp `
+            --mainExe BasmagyPro.Desktop.exe `
+            --icon src/BasmagyPro.Desktop/Resources/Icons/app_icon.ico `
+            --packTitle "Basmagy Pro" `
+            --outputDir Release_vp
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          if (Test-Path "Release_vp/BasmagyPro-win-Setup.exe") {
+            Copy-Item "Release_vp/BasmagyPro-win-Setup.exe" "Release_vp/BasmagyPro_Setup.exe" -Force
           }
 
       - name: Upload Release Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: BasmagyPro-${{ steps.version.outputs.tag }}
-          path: |
-            Release/BasmagyPro_Setup.exe
-            Release/BasmagyPro_Portable.exe
+          path: Release_vp/*
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           name: Basmagy Pro ${{ steps.version.outputs.tag }}
-          files: |
-            Release/BasmagyPro_Setup.exe
-            Release/BasmagyPro_Portable.exe
+          files: Release_vp/*
           generate_release_notes: true

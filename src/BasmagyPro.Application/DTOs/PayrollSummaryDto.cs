@@ -13,6 +13,7 @@ public class PayrollSummaryDto
     public int MissingPunchDays { get; set; }
     public int TotalWorkedMinutes { get; set; }
     public int TotalLateMinutes { get; set; }
+    public int TotalEarlyLeaveMinutes { get; set; }
     public int TotalOvertimeMinutes { get; set; }
     public decimal OvertimeAmount { get; set; }
     public decimal BonusAmount { get; set; }

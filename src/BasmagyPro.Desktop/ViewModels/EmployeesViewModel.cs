@@ -8,9 +8,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace BasmagyPro.Desktop.ViewModels;
 
-public class EmployeesViewModel : ViewModelBase
+public class EmployeesViewModel : ViewModelBase, IDisposable
 {
-    private readonly BasmagyDbContext _db;
+    private readonly IDbContextFactory<BasmagyDbContext> _dbFactory;
+    private readonly AuthService _auth;
     private readonly Action<string> _setStatus;
     private readonly Action? _onEmployeesRegistered;
 
@@ -18,6 +19,8 @@ public class EmployeesViewModel : ViewModelBase
     public ObservableCollection<Shift> Shifts { get; } = new();
     public ObservableCollection<PayrollPolicy> Policies { get; } = new();
     public ObservableCollection<int> UnregisteredCodes { get; } = new();
+
+    public bool IsAdmin => _auth.IsAdmin;
 
     private Employee? _selectedEmployee;
     public Employee? SelectedEmployee
@@ -85,11 +88,18 @@ public class EmployeesViewModel : ViewModelBase
     public ICommand QuickRegisterAllCommand { get; }
     public ICommand RefreshCommand { get; }
 
-    public EmployeesViewModel(BasmagyDbContext db, Action<string> setStatus, Action? onEmployeesRegistered = null)
+    public EmployeesViewModel(
+        IDbContextFactory<BasmagyDbContext> dbFactory,
+        AuthService auth,
+        Action<string> setStatus,
+        Action? onEmployeesRegistered = null)
     {
-        _db = db;
+        _dbFactory = dbFactory;
+        _auth = auth;
         _setStatus = setStatus;
         _onEmployeesRegistered = onEmployeesRegistered;
+
+        _auth.AuthStateChanged += OnAuthStateChanged;
 
         NewEmployeeCommand = new RelayCommand(_ => ResetForm());
         SaveEmployeeCommand = new RelayCommand(_ => SaveEmployee());
@@ -102,15 +112,25 @@ public class EmployeesViewModel : ViewModelBase
         LoadData();
     }
 
+    private void OnAuthStateChanged() => OnPropertyChanged(nameof(IsAdmin));
+
+    public void Dispose()
+    {
+        _auth.AuthStateChanged -= OnAuthStateChanged;
+    }
+
     public void LoadData()
     {
-        Shifts.Clear();
-        foreach (var s in _db.Shifts.AsNoTracking().OrderBy(x => x.Id))
-            Shifts.Add(s);
+        using (var db = _dbFactory.CreateDbContext())
+        {
+            Shifts.Clear();
+            foreach (var s in db.Shifts.AsNoTracking().OrderBy(x => x.Id).ToList())
+                Shifts.Add(s);
 
-        Policies.Clear();
-        foreach (var p in _db.PayrollPolicies.AsNoTracking().OrderBy(x => x.Id))
-            Policies.Add(p);
+            Policies.Clear();
+            foreach (var p in db.PayrollPolicies.AsNoTracking().OrderBy(x => x.Id).ToList())
+                Policies.Add(p);
+        }
 
         LoadEmployeesOnly();
         LoadUnregisteredCodes();
@@ -130,7 +150,8 @@ public class EmployeesViewModel : ViewModelBase
     private void LoadEmployeesOnly()
     {
         Employees.Clear();
-        var query = _db.Employees
+        using var db = _dbFactory.CreateDbContext();
+        var query = db.Employees
             .Include(e => e.Shift)
             .Include(e => e.PayrollPolicy)
             .AsNoTracking();
@@ -145,15 +166,16 @@ public class EmployeesViewModel : ViewModelBase
                 e.DeviceUserId.ToString().Contains(term));
         }
 
-        foreach (var emp in query.OrderBy(e => e.DeviceUserId))
+        foreach (var emp in query.OrderBy(e => e.DeviceUserId).ToList())
             Employees.Add(emp);
     }
 
     private void LoadUnregisteredCodes()
     {
         UnregisteredCodes.Clear();
-        var registeredIds = _db.Employees.Select(e => e.DeviceUserId).ToHashSet();
-        var punchIds = _db.RawPunchLogs.Select(p => p.DeviceUserId).Distinct().ToList();
+        using var db = _dbFactory.CreateDbContext();
+        var registeredIds = db.Employees.AsNoTracking().Select(e => e.DeviceUserId).ToHashSet();
+        var punchIds = db.RawPunchLogs.AsNoTracking().Select(p => p.DeviceUserId).Distinct().ToList();
         foreach (var id in punchIds.Where(id => !registeredIds.Contains(id)).OrderBy(id => id))
             UnregisteredCodes.Add(id);
 
@@ -186,7 +208,8 @@ public class EmployeesViewModel : ViewModelBase
         OnPropertyChanged(nameof(IsEditing));
         OnPropertyChanged(nameof(FormTitle));
 
-        var nextCode = _db.Employees.Any() ? _db.Employees.Max(e => e.DeviceUserId) + 1 : 1;
+        using var db = _dbFactory.CreateDbContext();
+        var nextCode = db.Employees.AsNoTracking().Any() ? db.Employees.AsNoTracking().Max(e => e.DeviceUserId) + 1 : 1;
         DeviceUserId = nextCode;
         ArabicName = string.Empty;
         EnglishDeviceName = string.Empty;
@@ -201,6 +224,11 @@ public class EmployeesViewModel : ViewModelBase
 
     private void SaveEmployee()
     {
+        if (!_auth.IsAdmin)
+        {
+            AppDialog.ShowWarning("إضافة وتعديل بيانات الموظفين متاحة لمدير النظام فقط.", "صلاحية غير كافية");
+            return;
+        }
         if (DeviceUserId <= 0)
         {
             AppDialog.ShowWarning("يرجى إدخال كود بصمة صحيح أكبر من الصفر.");
@@ -211,14 +239,20 @@ public class EmployeesViewModel : ViewModelBase
             AppDialog.ShowWarning("يرجى إدخال اسم الموظف بالعربية.");
             return;
         }
+        if (BaseSalary < 0)
+        {
+            AppDialog.ShowWarning("الراتب الأساسي لا يمكن أن يكون قيمة سالبة.");
+            return;
+        }
         if (SelectedShift == null || SelectedPolicy == null)
         {
             AppDialog.ShowWarning("يرجى اختيار الوردية وسياسة الراتب.");
             return;
         }
 
+        using var db = _dbFactory.CreateDbContext();
         int currentId = _editingId ?? 0;
-        var duplicate = _db.Employees.Any(e => e.DeviceUserId == DeviceUserId && e.Id != currentId);
+        var duplicate = db.Employees.Any(e => e.DeviceUserId == DeviceUserId && e.Id != currentId);
         if (duplicate)
         {
             AppDialog.ShowWarning($"كود البصمة ({DeviceUserId}) مسجل بالفعل لموظف آخر.", "تكرار الكود");
@@ -228,12 +262,19 @@ public class EmployeesViewModel : ViewModelBase
         Employee entity;
         if (_editingId.HasValue)
         {
-            entity = _db.Employees.First(e => e.Id == _editingId.Value);
+            var existing = db.Employees.FirstOrDefault(e => e.Id == _editingId.Value);
+            if (existing == null)
+            {
+                AppDialog.ShowWarning("لم يعد الموظف موجوداً في قاعدة البيانات.");
+                LoadData();
+                return;
+            }
+            entity = existing;
         }
         else
         {
             entity = new Employee();
-            _db.Employees.Add(entity);
+            db.Employees.Add(entity);
         }
 
         entity.DeviceUserId = DeviceUserId;
@@ -250,7 +291,7 @@ public class EmployeesViewModel : ViewModelBase
         entity.ShiftId = SelectedShift.Id;
         entity.PayrollPolicyId = SelectedPolicy.Id;
 
-        _db.SaveChanges();
+        db.SaveChanges();
         _setStatus($"تم حفظ بيانات الموظف: {entity.ArabicName} (كود {entity.DeviceUserId}).");
         LoadData();
         ResetForm();
@@ -258,12 +299,19 @@ public class EmployeesViewModel : ViewModelBase
 
     private void ToggleActive()
     {
+        if (!_auth.IsAdmin)
+        {
+            AppDialog.ShowWarning("تفعيل أو إيقاف الموظفين متاح لمدير النظام فقط.", "صلاحية غير كافية");
+            return;
+        }
         if (SelectedEmployee == null) return;
-        var entity = _db.Employees.FirstOrDefault(e => e.Id == SelectedEmployee.Id);
+
+        using var db = _dbFactory.CreateDbContext();
+        var entity = db.Employees.FirstOrDefault(e => e.Id == SelectedEmployee.Id);
         if (entity == null) return;
 
         entity.IsActive = !entity.IsActive;
-        _db.SaveChanges();
+        db.SaveChanges();
         _setStatus(entity.IsActive
             ? $"تم تفعيل الموظف: {entity.ArabicName}"
             : $"تم إيقاف الموظف: {entity.ArabicName}");
@@ -272,32 +320,41 @@ public class EmployeesViewModel : ViewModelBase
 
     private void DeleteEmployee()
     {
+        if (!_auth.IsAdmin)
+        {
+            AppDialog.ShowWarning("حذف الموظفين متاح لمدير النظام فقط.", "صلاحية غير كافية");
+            return;
+        }
         if (SelectedEmployee == null) return;
         var targetName = SelectedEmployee.ArabicName;
         var targetCode = SelectedEmployee.DeviceUserId;
         var targetId = SelectedEmployee.Id;
 
         if (!AppDialog.Confirm(
-            $"هل أنت متأكد من حذف الموظف:\n{targetName} (كود {targetCode})؟\nسيتم حذف سجلات حضوره وإجازاته المحسوبة فقط مع بقاء البصمات الخام.",
+            $"هل أنت متأكد من حذف الموظف:\n{targetName} (كود {targetCode})؟\nسيتم حذف سجلات حضوره وإجازاته وبنوده المالية المحسوبة مع بقاء البصمات الخام.",
             "تأكيد حذف موظف",
             isDanger: true))
             return;
 
-        var entity = _db.Employees.FirstOrDefault(e => e.Id == targetId);
+        using var db = _dbFactory.CreateDbContext();
+        var entity = db.Employees.FirstOrDefault(e => e.Id == targetId);
         if (entity == null) return;
 
-        var att = _db.DailyAttendances.Where(a => a.EmployeeId == targetId);
-        _db.DailyAttendances.RemoveRange(att);
-        var leaves = _db.LeaveRecords.Where(l => l.EmployeeId == targetId);
-        _db.LeaveRecords.RemoveRange(leaves);
-        _db.Employees.Remove(entity);
+        var att = db.DailyAttendances.Where(a => a.EmployeeId == targetId);
+        db.DailyAttendances.RemoveRange(att);
+        var leaves = db.LeaveRecords.Where(l => l.EmployeeId == targetId);
+        db.LeaveRecords.RemoveRange(leaves);
+        var adjustments = db.SalaryAdjustments.Where(s => s.EmployeeId == targetId);
+        db.SalaryAdjustments.RemoveRange(adjustments);
+        db.Employees.Remove(entity);
 
-        _db.AuditLogs.Add(new AuditLog
+        db.AuditLogs.Add(new AuditLog
         {
+            Username = _auth.CurrentUsername,
             Action = "حذف موظف",
             Details = $"{targetName} (كود {targetCode})"
         });
-        _db.SaveChanges();
+        db.SaveChanges();
 
         _setStatus($"تم حذف الموظف: {targetName} (كود {targetCode}).");
         LoadData();
@@ -306,33 +363,43 @@ public class EmployeesViewModel : ViewModelBase
 
     private void QuickRegisterCode(int code)
     {
-        var defaultShift = _db.Shifts.FirstOrDefault();
-        var defaultPolicy = _db.PayrollPolicies.FirstOrDefault();
-        if (defaultShift == null || defaultPolicy == null) return;
-
-        if (_db.Employees.Any(e => e.DeviceUserId == code))
+        if (!_auth.IsAdmin)
         {
-            LoadUnregisteredCodes();
+            AppDialog.ShowWarning("تعريف الموظفين متاح لمدير النظام فقط.", "صلاحية غير كافية");
             return;
         }
 
-        var emp = new Employee
+        using (var db = _dbFactory.CreateDbContext())
         {
-            DeviceUserId = code,
-            ArabicName = $"موظف {code}",
-            EnglishDeviceName = $"Emp {code}",
-            Department = "عام",
-            JobTitle = "موظف",
-            IsActive = true,
-            SalaryPeriod = SalaryPeriod.Monthly,
-            WorkingDaysPerPeriod = 26,
-            CalculationMethod = SalaryCalculationMethod.FixedWithDeductions,
-            ShiftId = defaultShift.Id,
-            PayrollPolicyId = defaultPolicy.Id
-        };
+            var defaultShift = db.Shifts.AsNoTracking().FirstOrDefault();
+            var defaultPolicy = db.PayrollPolicies.AsNoTracking().FirstOrDefault();
+            if (defaultShift == null || defaultPolicy == null) return;
 
-        _db.Employees.Add(emp);
-        _db.SaveChanges();
+            if (db.Employees.Any(e => e.DeviceUserId == code))
+            {
+                LoadUnregisteredCodes();
+                return;
+            }
+
+            var emp = new Employee
+            {
+                DeviceUserId = code,
+                ArabicName = $"موظف {code}",
+                EnglishDeviceName = $"Emp {code}",
+                Department = "عام",
+                JobTitle = "موظف",
+                IsActive = true,
+                SalaryPeriod = defaultPolicy.SalaryPeriod,
+                WorkingDaysPerPeriod = Math.Max(1, defaultPolicy.WorkingDaysPerPeriod),
+                CalculationMethod = defaultPolicy.CalculationMethod,
+                ShiftId = defaultShift.Id,
+                PayrollPolicyId = defaultPolicy.Id
+            };
+
+            db.Employees.Add(emp);
+            db.SaveChanges();
+        }
+
         _onEmployeesRegistered?.Invoke();
         _setStatus($"تم تعريف كود البصمة ({code}) تلقائياً. يمكنك تعديل الاسم والراتب الآن.");
         LoadData();
@@ -343,35 +410,46 @@ public class EmployeesViewModel : ViewModelBase
 
     private void QuickRegisterAllCodes()
     {
-        var defaultShift = _db.Shifts.FirstOrDefault();
-        var defaultPolicy = _db.PayrollPolicies.FirstOrDefault();
-        if (defaultShift == null || defaultPolicy == null) return;
-
-        var existingIds = _db.Employees.Select(e => e.DeviceUserId).ToHashSet();
-        int added = 0;
-        foreach (var code in UnregisteredCodes.ToList())
+        if (!_auth.IsAdmin)
         {
-            if (existingIds.Contains(code)) continue;
-            _db.Employees.Add(new Employee
+            AppDialog.ShowWarning("تعريف الموظفين متاح لمدير النظام فقط.", "صلاحية غير كافية");
+            return;
+        }
+
+        int added = 0;
+        using (var db = _dbFactory.CreateDbContext())
+        {
+            var defaultShift = db.Shifts.AsNoTracking().FirstOrDefault();
+            var defaultPolicy = db.PayrollPolicies.AsNoTracking().FirstOrDefault();
+            if (defaultShift == null || defaultPolicy == null) return;
+
+            var existingIds = db.Employees.AsNoTracking().Select(e => e.DeviceUserId).ToHashSet();
+            foreach (var code in UnregisteredCodes.ToList())
             {
-                DeviceUserId = code,
-                ArabicName = $"موظف {code}",
-                EnglishDeviceName = $"Emp {code}",
-                Department = "عام",
-                JobTitle = "موظف",
-                IsActive = true,
-                SalaryPeriod = SalaryPeriod.Monthly,
-                WorkingDaysPerPeriod = 26,
-                CalculationMethod = SalaryCalculationMethod.FixedWithDeductions,
-                ShiftId = defaultShift.Id,
-                PayrollPolicyId = defaultPolicy.Id
-            });
-            added++;
+                if (existingIds.Contains(code)) continue;
+                db.Employees.Add(new Employee
+                {
+                    DeviceUserId = code,
+                    ArabicName = $"موظف {code}",
+                    EnglishDeviceName = $"Emp {code}",
+                    Department = "عام",
+                    JobTitle = "موظف",
+                    IsActive = true,
+                    SalaryPeriod = defaultPolicy.SalaryPeriod,
+                    WorkingDaysPerPeriod = Math.Max(1, defaultPolicy.WorkingDaysPerPeriod),
+                    CalculationMethod = defaultPolicy.CalculationMethod,
+                    ShiftId = defaultShift.Id,
+                    PayrollPolicyId = defaultPolicy.Id
+                });
+                added++;
+            }
+
+            if (added > 0)
+                db.SaveChanges();
         }
 
         if (added > 0)
         {
-            _db.SaveChanges();
             _onEmployeesRegistered?.Invoke();
             _setStatus($"تم تعريف {added} موظف من الأكواد غير المسجلة وحساب حضورهم بنجاح.");
             LoadData();

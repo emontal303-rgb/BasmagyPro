@@ -9,5 +9,6 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         DataContext = viewModel;
+        Closed += (_, _) => (DataContext as IDisposable)?.Dispose();
     }
 }
