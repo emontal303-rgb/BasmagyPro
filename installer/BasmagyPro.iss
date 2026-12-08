@@ -1,7 +1,7 @@
 ; Inno Setup Script for Basmagy Pro
 [Setup]
 AppName=Basmagy Pro
-AppVersion=1.0.36
+AppVersion=1.0.37
 DefaultDirName={autopf}\BasmagyPro
 DefaultGroupName=Basmagy Pro
 OutputDir=..\Release
