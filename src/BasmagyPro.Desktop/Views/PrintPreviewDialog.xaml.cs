@@ -10,7 +10,7 @@ public partial class PrintPreviewDialog : Window
 {
     private const double A4ShortDip = 793.7;
     private const double A4LongDip = 1122.5;
-    private const double PageMargin = 30.0;
+    private const double PageMargin = 22.0;
 
     private readonly Func<double, FlowDocument> _documentBuilder;
     private readonly string _jobTitle;

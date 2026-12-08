@@ -156,21 +156,17 @@ public partial class EmployeePayrollDetailsDialog : Window
 
     private FlowDocument BuildPrintDocument(double contentWidth)
     {
-        var navyBrush = BrushFrom("#1B365D");
-        var darkBrush = BrushFrom("#0F172A");
-        var mutedBrush = BrushFrom("#64748B");
-        var borderBrush = BrushFrom("#CBD5E1");
-        var lightBorderBrush = BrushFrom("#E2E8F0");
-        var softBgBrush = BrushFrom("#F8FAFC");
-        var greenBrush = BrushFrom("#16A34A");
-        var redBrush = BrushFrom("#DC2626");
-        var orangeBrush = BrushFrom("#EA580C");
+        var blackBrush = Brushes.Black;
+        var darkTextBrush = BrushFrom("#111111");
+        var borderBrush = Brushes.Black;
+        var cellBorderBrush = BrushFrom("#666666");
+        var zebraBgBrush = BrushFrom("#F2F2F2");
 
         var doc = new FlowDocument
         {
             FlowDirection = FlowDirection.RightToLeft,
             FontFamily = new FontFamily("Cairo, Segoe UI, Tahoma"),
-            FontSize = 10
+            FontSize = 11
         };
 
         // 1. ترويسة الشركة والتقرير
@@ -182,9 +178,9 @@ public partial class EmployeePayrollDetailsDialog : Window
         var headerRow = new TableRow();
 
         var titlePara = new Paragraph { Margin = new Thickness(0) };
-        titlePara.Inlines.Add(new Run(_companyName + "\n") { FontSize = 16, FontWeight = FontWeights.Bold, Foreground = navyBrush });
-        titlePara.Inlines.Add(new Run("بيان تفصيلي بالراتب والحضور والانصراف\n") { FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = BrushFrom("#2563EB") });
-        titlePara.Inlines.Add(new Run($"الفترة: {_periodTitle}  ({_fromDate:yyyy-MM-dd} إلى {_toDate:yyyy-MM-dd})  —  تاريخ الطباعة: {DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}") { FontSize = 9, Foreground = mutedBrush });
+        titlePara.Inlines.Add(new Run(_companyName + "\n") { FontSize = 16, FontWeight = FontWeights.Bold, Foreground = blackBrush });
+        titlePara.Inlines.Add(new Run("بيان تفصيلي بالراتب والحضور والانصراف\n") { FontSize = 12, FontWeight = FontWeights.Bold, Foreground = blackBrush });
+        titlePara.Inlines.Add(new Run($"الفترة: {_periodTitle}  ({_fromDate:yyyy-MM-dd} إلى {_toDate:yyyy-MM-dd})  —  تاريخ الطباعة: {DateTime.Now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}") { FontSize = 9.5, Foreground = darkTextBrush });
         headerRow.Cells.Add(new TableCell(titlePara) { BorderBrush = borderBrush, BorderThickness = new Thickness(0, 0, 0, 1.5), Padding = new Thickness(0, 0, 0, 8) });
 
         var logoCell = new TableCell { BorderBrush = borderBrush, BorderThickness = new Thickness(0, 0, 0, 1.5), Padding = new Thickness(0, 0, 0, 8) };
@@ -211,24 +207,24 @@ public partial class EmployeePayrollDetailsDialog : Window
         var dept = string.IsNullOrWhiteSpace(_summary.Department) ? "غير محدد" : _summary.Department;
         var infoPara = new Paragraph
         {
-            Background = softBgBrush,
+            Background = zebraBgBrush,
             BorderBrush = borderBrush,
             BorderThickness = new Thickness(1),
             Padding = new Thickness(10, 7, 10, 7),
             Margin = new Thickness(0, 0, 0, 10)
         };
-        infoPara.Inlines.Add(new Run($"الموظف: {_summary.ArabicName}") { FontWeight = FontWeights.Bold, FontSize = 11, Foreground = darkBrush });
-        infoPara.Inlines.Add(new Run($"    |    الكود: {_summary.DeviceUserId}    |    القسم: {dept}    |    {_shiftSummary}") { Foreground = BrushFrom("#334155") });
+        infoPara.Inlines.Add(new Run($"الموظف: {_summary.ArabicName}") { FontWeight = FontWeights.Bold, FontSize = 11, Foreground = blackBrush });
+        infoPara.Inlines.Add(new Run($"    |    الكود: {_summary.DeviceUserId}    |    القسم: {dept}    |    {_shiftSummary}") { Foreground = blackBrush });
         doc.Blocks.Add(infoPara);
 
         // 3. جدول الملخص المالي وإحصائيات الحضور
-        var summaryTable = new Table { CellSpacing = 0, BorderBrush = borderBrush, BorderThickness = new Thickness(0.8), Margin = new Thickness(0, 0, 0, 10) };
+        var summaryTable = new Table { CellSpacing = 0, BorderBrush = borderBrush, BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 0, 10) };
         AddProportionalColumns(summaryTable, contentWidth, 1.65, 0.95, 1.65, 0.95);
 
         var sHeadGroup = new TableRowGroup();
-        var sHeadRow = new TableRow { Background = navyBrush };
+        var sHeadRow = new TableRow { Background = blackBrush };
         foreach (var h in new[] { "المستحقات والراتب", "القيمة", "الاستقطاعات وإحصائيات الدوام", "القيمة" })
-            sHeadRow.Cells.Add(MakeCell(h, true, Brushes.White, lightBorderBrush));
+            sHeadRow.Cells.Add(MakeCell(h, true, Brushes.White, cellBorderBrush));
         sHeadGroup.Rows.Add(sHeadRow);
         summaryTable.RowGroups.Add(sHeadGroup);
 
@@ -236,11 +232,11 @@ public partial class EmployeePayrollDetailsDialog : Window
         decimal attendanceDeductions = Math.Max(0m, _summary.TotalDeductions - _summary.AdvancesAmount - _summary.PenaltiesAmount);
         void AddSummaryPair(string l1, string v1, string l2, string v2, bool alt = false)
         {
-            var r = new TableRow { Background = alt ? softBgBrush : Brushes.White };
-            r.Cells.Add(MakeCell(l1, false, darkBrush, lightBorderBrush));
-            r.Cells.Add(MakeCell(v1, true, darkBrush, lightBorderBrush));
-            r.Cells.Add(MakeCell(l2, false, darkBrush, lightBorderBrush));
-            r.Cells.Add(MakeCell(v2, true, darkBrush, lightBorderBrush));
+            var r = new TableRow { Background = alt ? zebraBgBrush : Brushes.White };
+            r.Cells.Add(MakeCell(l1, false, blackBrush, cellBorderBrush));
+            r.Cells.Add(MakeCell(v1, true, blackBrush, cellBorderBrush));
+            r.Cells.Add(MakeCell(l2, false, blackBrush, cellBorderBrush));
+            r.Cells.Add(MakeCell(v2, true, blackBrush, cellBorderBrush));
             sBodyGroup.Rows.Add(r);
         }
 
@@ -253,27 +249,31 @@ public partial class EmployeePayrollDetailsDialog : Window
         doc.Blocks.Add(summaryTable);
 
         // 4. مربع صافي الراتب المستحق
-        var netTable = new Table { CellSpacing = 0, Background = BrushFrom("#EFF6FF"), BorderBrush = BrushFrom("#3B82F6"), BorderThickness = new Thickness(1.2), Margin = new Thickness(0, 0, 0, 12) };
+        var netTable = new Table { CellSpacing = 0, Background = zebraBgBrush, BorderBrush = borderBrush, BorderThickness = new Thickness(1.5), Margin = new Thickness(0, 0, 0, 12) };
         netTable.Columns.Add(new TableColumn { Width = new GridLength(Math.Max(200, contentWidth - 180)) });
         netTable.Columns.Add(new TableColumn { Width = new GridLength(180) });
         var netRg = new TableRowGroup();
         var netRow = new TableRow();
-        netRow.Cells.Add(new TableCell(new Paragraph(new Run("صافي الراتب المستحق للموظف") { FontWeight = FontWeights.Bold, FontSize = 12, Foreground = navyBrush }) { Margin = new Thickness(10, 7, 10, 7) }));
-        netRow.Cells.Add(new TableCell(new Paragraph(new Run($"{_summary.NetSalary:N2}") { FontWeight = FontWeights.Bold, FontSize = 14, Foreground = greenBrush }) { Margin = new Thickness(10, 7, 10, 7), TextAlignment = TextAlignment.Left }));
+        netRow.Cells.Add(new TableCell(new Paragraph(new Run("صافي الراتب المستحق للموظف") { FontWeight = FontWeights.Bold, FontSize = 12, Foreground = blackBrush }) { Margin = new Thickness(10, 7, 10, 7) }));
+        netRow.Cells.Add(new TableCell(new Paragraph(new Run($"{_summary.NetSalary:N2}") { FontWeight = FontWeights.Bold, FontSize = 14, Foreground = blackBrush }) { Margin = new Thickness(10, 7, 10, 7), TextAlignment = TextAlignment.Left }));
         netRg.Rows.Add(netRow);
         netTable.RowGroups.Add(netRg);
         doc.Blocks.Add(netTable);
 
         // 5. جدول تفاصيل الحضور والانصراف اليومية
-        doc.Blocks.Add(new Paragraph(new Run("تفاصيل الحضور والانصراف اليومية") { FontSize = 11.5, FontWeight = FontWeights.Bold, Foreground = navyBrush }) { Margin = new Thickness(0, 2, 0, 5) });
+        doc.Blocks.Add(new Paragraph(new Run("تفاصيل الحضور والانصراف اليومية") { FontSize = 11.5, FontWeight = FontWeights.Bold, Foreground = blackBrush }) { Margin = new Thickness(0, 2, 0, 5) });
 
-        var attTable = new Table { CellSpacing = 0, BorderBrush = borderBrush, BorderThickness = new Thickness(0.6), FontSize = 9 };
-        AddProportionalColumns(attTable, contentWidth, 1.25, 0.88, 0.76, 0.76, 0.82, 0.74, 0.74, 0.74, 1.15, 1.75);
+        var attTable = new Table { CellSpacing = 0, BorderBrush = borderBrush, BorderThickness = new Thickness(1), FontSize = 10.5 };
+        AddProportionalColumns(attTable, contentWidth, 1.12, 0.85, 0.72, 0.72, 0.76, 0.65, 0.65, 0.68, 1.30, 2.05);
 
         var attHead = new TableRowGroup();
-        var attHeadRow = new TableRow { Background = navyBrush };
-        foreach (var h in new[] { "التاريخ", "اليوم", "دخول", "خروج", "العمل", "تأخير", "مبكر", "إضافي", "الحالة", "ملاحظات" })
-            attHeadRow.Cells.Add(MakeCell(h, true, Brushes.White, lightBorderBrush));
+        var attHeadRow = new TableRow { Background = blackBrush };
+        string[] attHeaders = { "التاريخ", "اليوم", "دخول", "خروج", "العمل", "تأخير", "مبكر", "إضافي", "الحالة", "ملاحظات" };
+        for (int hi = 0; hi < attHeaders.Length; hi++)
+        {
+            var align = (hi <= 7) ? TextAlignment.Center : TextAlignment.Right;
+            attHeadRow.Cells.Add(MakeCell(attHeaders[hi], true, Brushes.White, cellBorderBrush, align));
+        }
         attHead.Rows.Add(attHeadRow);
         attTable.RowGroups.Add(attHead);
 
@@ -281,25 +281,19 @@ public partial class EmployeePayrollDetailsDialog : Window
         int idx = 0;
         foreach (var r in _attendanceRows)
         {
-            var rowBg = (idx++ % 2 == 1) ? softBgBrush : Brushes.White;
-            var statusColor = r.Status switch
-            {
-                AttendanceStatus.Absent => redBrush,
-                AttendanceStatus.MissingPunch => orangeBrush,
-                AttendanceStatus.Present => greenBrush,
-                _ => darkBrush
-            };
+            var rowBg = (idx++ % 2 == 1) ? zebraBgBrush : Brushes.White;
+            bool highlightStatus = r.Status is AttendanceStatus.Absent or AttendanceStatus.MissingPunch;
             var tr = new TableRow { Background = rowBg };
-            tr.Cells.Add(MakeCell(r.WorkDateDisplay, false, darkBrush, lightBorderBrush));
-            tr.Cells.Add(MakeCell(r.DayNameArabic, false, darkBrush, lightBorderBrush));
-            tr.Cells.Add(MakeCell(r.CheckInDisplay, false, darkBrush, lightBorderBrush));
-            tr.Cells.Add(MakeCell(r.CheckOutDisplay, false, darkBrush, lightBorderBrush));
-            tr.Cells.Add(MakeCell(r.WorkedDisplay, false, darkBrush, lightBorderBrush));
-            tr.Cells.Add(MakeCell(r.LateMinutes.ToString(), false, darkBrush, lightBorderBrush));
-            tr.Cells.Add(MakeCell(r.EarlyLeaveMinutes.ToString(), false, darkBrush, lightBorderBrush));
-            tr.Cells.Add(MakeCell(r.OvertimeMinutes.ToString(), false, darkBrush, lightBorderBrush));
-            tr.Cells.Add(MakeCell(r.StatusArabic, true, statusColor, lightBorderBrush));
-            tr.Cells.Add(MakeCell(r.Notes, false, mutedBrush, lightBorderBrush));
+            tr.Cells.Add(MakeCell(r.WorkDateDisplay, false, blackBrush, cellBorderBrush, TextAlignment.Center));
+            tr.Cells.Add(MakeCell(r.DayNameArabic, false, blackBrush, cellBorderBrush, TextAlignment.Center));
+            tr.Cells.Add(MakeCell(r.CheckInDisplay, false, blackBrush, cellBorderBrush, TextAlignment.Center));
+            tr.Cells.Add(MakeCell(r.CheckOutDisplay, false, blackBrush, cellBorderBrush, TextAlignment.Center));
+            tr.Cells.Add(MakeCell(r.WorkedDisplay, false, blackBrush, cellBorderBrush, TextAlignment.Center));
+            tr.Cells.Add(MakeCell(r.LateMinutes.ToString(), false, blackBrush, cellBorderBrush, TextAlignment.Center));
+            tr.Cells.Add(MakeCell(r.EarlyLeaveMinutes.ToString(), false, blackBrush, cellBorderBrush, TextAlignment.Center));
+            tr.Cells.Add(MakeCell(r.OvertimeMinutes.ToString(), false, blackBrush, cellBorderBrush, TextAlignment.Center));
+            tr.Cells.Add(MakeCell(r.StatusArabic, highlightStatus, blackBrush, cellBorderBrush));
+            tr.Cells.Add(MakeCell(r.Notes, false, darkTextBrush, cellBorderBrush));
             attBody.Rows.Add(tr);
         }
         attTable.RowGroups.Add(attBody);
@@ -308,17 +302,17 @@ public partial class EmployeePayrollDetailsDialog : Window
         // 6. التسويات والإجازات (إن وجدت)
         if (_adjustmentRows.Count > 0)
         {
-            doc.Blocks.Add(new Paragraph(new Run("المكافآت والسلف والجزاءات") { FontSize = 11, FontWeight = FontWeights.Bold, Foreground = navyBrush }) { Margin = new Thickness(0, 10, 0, 4) });
-            var adjTable = new Table { CellSpacing = 0, BorderBrush = borderBrush, BorderThickness = new Thickness(0.6), FontSize = 9 };
+            doc.Blocks.Add(new Paragraph(new Run("المكافآت والسلف والجزاءات") { FontSize = 11, FontWeight = FontWeights.Bold, Foreground = blackBrush }) { Margin = new Thickness(0, 10, 0, 4) });
+            var adjTable = new Table { CellSpacing = 0, BorderBrush = borderBrush, BorderThickness = new Thickness(1), FontSize = 9 };
             adjTable.Columns.Add(new TableColumn { Width = new GridLength(85) });
             adjTable.Columns.Add(new TableColumn { Width = new GridLength(85) });
             adjTable.Columns.Add(new TableColumn { Width = new GridLength(85) });
             adjTable.Columns.Add(new TableColumn { Width = new GridLength(Math.Max(150, contentWidth - 255)) });
 
             var adjHead = new TableRowGroup();
-            var adjHr = new TableRow { Background = navyBrush };
+            var adjHr = new TableRow { Background = blackBrush };
             foreach (var h in new[] { "التاريخ", "النوع", "المبلغ", "ملاحظات" })
-                adjHr.Cells.Add(MakeCell(h, true, Brushes.White, lightBorderBrush));
+                adjHr.Cells.Add(MakeCell(h, true, Brushes.White, cellBorderBrush));
             adjHead.Rows.Add(adjHr);
             adjTable.RowGroups.Add(adjHead);
 
@@ -326,10 +320,10 @@ public partial class EmployeePayrollDetailsDialog : Window
             foreach (var a in _adjustmentRows)
             {
                 var tr = new TableRow();
-                tr.Cells.Add(MakeCell(a.DateDisplay, false, darkBrush, lightBorderBrush));
-                tr.Cells.Add(MakeCell(a.TypeArabic, true, darkBrush, lightBorderBrush));
-                tr.Cells.Add(MakeCell($"{a.Amount:N2}", false, darkBrush, lightBorderBrush));
-                tr.Cells.Add(MakeCell(a.Notes, false, mutedBrush, lightBorderBrush));
+                tr.Cells.Add(MakeCell(a.DateDisplay, false, blackBrush, cellBorderBrush));
+                tr.Cells.Add(MakeCell(a.TypeArabic, true, blackBrush, cellBorderBrush));
+                tr.Cells.Add(MakeCell($"{a.Amount:N2}", false, blackBrush, cellBorderBrush));
+                tr.Cells.Add(MakeCell(a.Notes, false, darkTextBrush, cellBorderBrush));
                 adjBody.Rows.Add(tr);
             }
             adjTable.RowGroups.Add(adjBody);
@@ -338,17 +332,17 @@ public partial class EmployeePayrollDetailsDialog : Window
 
         if (_leaveRows.Count > 0)
         {
-            doc.Blocks.Add(new Paragraph(new Run("الإجازات والأذونات") { FontSize = 11, FontWeight = FontWeights.Bold, Foreground = navyBrush }) { Margin = new Thickness(0, 10, 0, 4) });
-            var lvTable = new Table { CellSpacing = 0, BorderBrush = borderBrush, BorderThickness = new Thickness(0.6), FontSize = 9 };
+            doc.Blocks.Add(new Paragraph(new Run("الإجازات والأذونات") { FontSize = 11, FontWeight = FontWeights.Bold, Foreground = blackBrush }) { Margin = new Thickness(0, 10, 0, 4) });
+            var lvTable = new Table { CellSpacing = 0, BorderBrush = borderBrush, BorderThickness = new Thickness(1), FontSize = 9 };
             lvTable.Columns.Add(new TableColumn { Width = new GridLength(85) });
             lvTable.Columns.Add(new TableColumn { Width = new GridLength(105) });
             lvTable.Columns.Add(new TableColumn { Width = new GridLength(85) });
             lvTable.Columns.Add(new TableColumn { Width = new GridLength(Math.Max(150, contentWidth - 275)) });
 
             var lvHead = new TableRowGroup();
-            var lvHr = new TableRow { Background = navyBrush };
+            var lvHr = new TableRow { Background = blackBrush };
             foreach (var h in new[] { "التاريخ", "النوع", "دقائق الإذن", "ملاحظات" })
-                lvHr.Cells.Add(MakeCell(h, true, Brushes.White, lightBorderBrush));
+                lvHr.Cells.Add(MakeCell(h, true, Brushes.White, cellBorderBrush));
             lvHead.Rows.Add(lvHr);
             lvTable.RowGroups.Add(lvHead);
 
@@ -356,10 +350,10 @@ public partial class EmployeePayrollDetailsDialog : Window
             foreach (var l in _leaveRows)
             {
                 var tr = new TableRow();
-                tr.Cells.Add(MakeCell(l.DateDisplay, false, darkBrush, lightBorderBrush));
-                tr.Cells.Add(MakeCell(l.TypeArabic, true, darkBrush, lightBorderBrush));
-                tr.Cells.Add(MakeCell(l.PermissionMinutes.ToString(), false, darkBrush, lightBorderBrush));
-                tr.Cells.Add(MakeCell(l.Notes, false, mutedBrush, lightBorderBrush));
+                tr.Cells.Add(MakeCell(l.DateDisplay, false, blackBrush, cellBorderBrush));
+                tr.Cells.Add(MakeCell(l.TypeArabic, true, blackBrush, cellBorderBrush));
+                tr.Cells.Add(MakeCell(l.PermissionMinutes.ToString(), false, blackBrush, cellBorderBrush));
+                tr.Cells.Add(MakeCell(l.Notes, false, darkTextBrush, cellBorderBrush));
                 lvBody.Rows.Add(tr);
             }
             lvTable.RowGroups.Add(lvBody);
@@ -372,8 +366,8 @@ public partial class EmployeePayrollDetailsDialog : Window
         signTable.Columns.Add(new TableColumn { Width = new GridLength(contentWidth / 2.0) });
         var signRg = new TableRowGroup();
         var signRow = new TableRow();
-        signRow.Cells.Add(new TableCell(new Paragraph(new Run("توقيع الموظف بالاستلام: ....................................") { FontSize = 10, Foreground = darkBrush })));
-        signRow.Cells.Add(new TableCell(new Paragraph(new Run("اعتماد الإدارة / الموارد البشرية: ....................................") { FontSize = 10, Foreground = darkBrush }) { TextAlignment = TextAlignment.Left }));
+        signRow.Cells.Add(new TableCell(new Paragraph(new Run("توقيع الموظف بالاستلام: ....................................") { FontSize = 10, Foreground = blackBrush })));
+        signRow.Cells.Add(new TableCell(new Paragraph(new Run("اعتماد الإدارة / الموارد البشرية: ....................................") { FontSize = 10, Foreground = blackBrush }) { TextAlignment = TextAlignment.Left }));
         signRg.Rows.Add(signRow);
         signTable.RowGroups.Add(signRg);
         doc.Blocks.Add(signTable);
@@ -388,13 +382,14 @@ public partial class EmployeePayrollDetailsDialog : Window
             table.Columns.Add(new TableColumn { Width = new GridLength(totalWidth * (w / sum)) });
     }
 
-    private static TableCell MakeCell(string text, bool bold, Brush foreground, Brush border)
+    private static TableCell MakeCell(string text, bool bold, Brush foreground, Brush border, TextAlignment alignment = TextAlignment.Right)
     {
         return new TableCell(new Paragraph(new Run(text))
         {
-            Margin = new Thickness(2.5, 3.5, 2.5, 3.5),
+            Margin = new Thickness(2.5, 4, 2.5, 4),
             FontWeight = bold ? FontWeights.Bold : FontWeights.Normal,
-            Foreground = foreground
+            Foreground = foreground,
+            TextAlignment = alignment
         })
         {
             BorderBrush = border,

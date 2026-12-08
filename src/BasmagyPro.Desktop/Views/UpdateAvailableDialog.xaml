@@ -95,6 +95,13 @@
                 <DockPanel>
                     <Button x:Name="LaterBtn" Content="لاحقاً" Click="Later_Click" Style="{StaticResource SecondaryButtonStyle}"
                             DockPanel.Dock="Right" Padding="18,8" Margin="10,0,0,0"/>
+                    <Button x:Name="CancelBtn" Click="Cancel_Click" Style="{StaticResource DangerButtonStyle}"
+                            DockPanel.Dock="Right" Padding="18,8" Margin="10,0,0,0" Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <TextBlock Text="إلغاء التحديث" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
                     <Button x:Name="InstallBtn" Click="Install_Click" Style="{StaticResource SuccessButtonStyle}"
                             DockPanel.Dock="Left" Padding="20,8">
                         <StackPanel Orientation="Horizontal">

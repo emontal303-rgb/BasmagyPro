@@ -19,6 +19,13 @@ public enum DeductionMode
     BySlabs = 2
 }
 
+public enum SlabPenaltyUnit
+{
+    Minutes = 1,
+    Hours = 2,
+    Days = 3
+}
+
 public enum AttendanceStatus
 {
     Present = 1,
@@ -49,4 +56,10 @@ public enum AdjustmentType
     Bonus = 1,
     Advance = 2,
     Penalty = 3
+}
+
+public enum AdvanceRepaymentMode
+{
+    FullNextPayroll = 1,
+    Installments = 2
 }

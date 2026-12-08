@@ -37,6 +37,10 @@ public class AdjustmentDisplayItem
     public DateOnly Date { get; set; }
     public AdjustmentType Type { get; set; }
     public decimal Amount { get; set; }
+    public decimal PaidAmount { get; set; }
+    public decimal RemainingAmount { get; set; }
+    public string RepaymentSummary { get; set; } = "—";
+    public string StatusText { get; set; } = "—";
     public string Notes { get; set; } = string.Empty;
 }
 
@@ -60,6 +64,8 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
 
     public Array LeaveTypes => Enum.GetValues(typeof(LeaveType));
     public Array AdjustmentTypes => Enum.GetValues(typeof(AdjustmentType));
+    public Array RepaymentModes => Enum.GetValues(typeof(AdvanceRepaymentMode));
+    public Array InstallmentPeriods => Enum.GetValues(typeof(SalaryPeriod));
     public bool IsAdmin => _auth.IsAdmin;
 
     private DateTime _fromDate = new(DateTime.Today.Year, DateTime.Today.Month, 1);
@@ -117,10 +123,81 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
     public DateTime AdjustmentDate { get => _adjustmentDate; set => SetProperty(ref _adjustmentDate, value); }
 
     private AdjustmentType _selectedAdjustmentType = AdjustmentType.Bonus;
-    public AdjustmentType SelectedAdjustmentType { get => _selectedAdjustmentType; set => SetProperty(ref _selectedAdjustmentType, value); }
+    public AdjustmentType SelectedAdjustmentType
+    {
+        get => _selectedAdjustmentType;
+        set
+        {
+            if (SetProperty(ref _selectedAdjustmentType, value))
+            {
+                OnPropertyChanged(nameof(IsAdvanceSelected));
+                OnPropertyChanged(nameof(IsInstallmentsSelected));
+                OnPropertyChanged(nameof(InstallmentPreviewText));
+            }
+        }
+    }
+
+    private AdvanceRepaymentMode _selectedRepaymentMode = AdvanceRepaymentMode.FullNextPayroll;
+    public AdvanceRepaymentMode SelectedRepaymentMode
+    {
+        get => _selectedRepaymentMode;
+        set
+        {
+            if (SetProperty(ref _selectedRepaymentMode, value))
+            {
+                OnPropertyChanged(nameof(IsInstallmentsSelected));
+                OnPropertyChanged(nameof(InstallmentPreviewText));
+            }
+        }
+    }
+
+    private SalaryPeriod _selectedInstallmentPeriod = SalaryPeriod.Monthly;
+    public SalaryPeriod SelectedInstallmentPeriod
+    {
+        get => _selectedInstallmentPeriod;
+        set
+        {
+            if (SetProperty(ref _selectedInstallmentPeriod, value))
+                OnPropertyChanged(nameof(InstallmentPreviewText));
+        }
+    }
+
+    private int _installmentsCount = 2;
+    public int InstallmentsCount
+    {
+        get => _installmentsCount;
+        set
+        {
+            if (SetProperty(ref _installmentsCount, value))
+                OnPropertyChanged(nameof(InstallmentPreviewText));
+        }
+    }
 
     private decimal _adjustmentAmount;
-    public decimal AdjustmentAmount { get => _adjustmentAmount; set => SetProperty(ref _adjustmentAmount, value); }
+    public decimal AdjustmentAmount
+    {
+        get => _adjustmentAmount;
+        set
+        {
+            if (SetProperty(ref _adjustmentAmount, value))
+                OnPropertyChanged(nameof(InstallmentPreviewText));
+        }
+    }
+
+    public bool IsAdvanceSelected => SelectedAdjustmentType == AdjustmentType.Advance;
+    public bool IsInstallmentsSelected => IsAdvanceSelected && SelectedRepaymentMode == AdvanceRepaymentMode.Installments;
+
+    public string InstallmentPreviewText
+    {
+        get
+        {
+            if (!IsInstallmentsSelected || AdjustmentAmount <= 0 || InstallmentsCount <= 0)
+                return string.Empty;
+            decimal perInstallment = Math.Round(AdjustmentAmount / InstallmentsCount, 2, MidpointRounding.AwayFromZero);
+            string periodLabel = SelectedInstallmentPeriod == SalaryPeriod.Weekly ? "أسبوعياً" : "شهرياً";
+            return $"قيمة القسط: {perInstallment:N2} ({periodLabel} × {InstallmentsCount})";
+        }
+    }
 
     private string _adjustmentNotes = string.Empty;
     public string AdjustmentNotes { get => _adjustmentNotes; set => SetProperty(ref _adjustmentNotes, value); }
@@ -245,13 +322,25 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
     private void LoadAdjustments()
     {
         Adjustments.Clear();
-        var from = DateOnly.FromDateTime(FromDate);
-        var to = DateOnly.FromDateTime(ToDate);
         using var db = _dbFactory.CreateDbContext();
         var empMap = db.Employees.AsNoTracking().ToDictionary(e => e.Id, e => e.ArabicName);
 
-        foreach (var a in db.SalaryAdjustments.AsNoTracking().Where(x => x.Date >= from && x.Date <= to).OrderByDescending(x => x.Date).ToList())
+        foreach (var a in db.SalaryAdjustments
+            .AsNoTracking()
+            .OrderByDescending(x => x.Date)
+            .ThenByDescending(x => x.Id)
+            .ToList())
         {
+            string repaymentSummary = "—";
+            string statusText = "—";
+            if (a.Type == AdjustmentType.Advance)
+            {
+                repaymentSummary = a.RepaymentMode == AdvanceRepaymentMode.Installments && a.InstallmentsCount > 1
+                    ? $"قسط {Math.Round(a.Amount / a.InstallmentsCount, 2):N2} × {a.InstallmentsCount} ({(a.InstallmentPeriod == SalaryPeriod.Weekly ? "أسبوعي" : "شهري")})"
+                    : "خصم كامل";
+                statusText = a.IsSettled || a.RemainingAmount <= 0m ? "مكتملة" : "نشطة";
+            }
+
             Adjustments.Add(new AdjustmentDisplayItem
             {
                 Id = a.Id,
@@ -259,6 +348,10 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
                 Date = a.Date,
                 Type = a.Type,
                 Amount = a.Amount,
+                PaidAmount = a.PaidAmount,
+                RemainingAmount = a.Type == AdjustmentType.Advance ? a.RemainingAmount : 0m,
+                RepaymentSummary = repaymentSummary,
+                StatusText = statusText,
                 Notes = a.Notes
             });
         }
@@ -282,6 +375,10 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
             return;
         }
 
+        bool isAdvance = SelectedAdjustmentType == AdjustmentType.Advance;
+        bool isInstallments = isAdvance && SelectedRepaymentMode == AdvanceRepaymentMode.Installments;
+        int installments = isInstallments ? Math.Max(2, InstallmentsCount) : 1;
+
         using var db = _dbFactory.CreateDbContext();
         db.SalaryAdjustments.Add(new SalaryAdjustment
         {
@@ -289,12 +386,19 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
             Date = DateOnly.FromDateTime(AdjustmentDate),
             Type = SelectedAdjustmentType,
             Amount = AdjustmentAmount,
+            RepaymentMode = isAdvance ? SelectedRepaymentMode : AdvanceRepaymentMode.FullNextPayroll,
+            InstallmentPeriod = SelectedInstallmentPeriod,
+            InstallmentsCount = installments,
+            PaidAmount = 0m,
+            IsSettled = false,
             Notes = AdjustmentNotes.Trim()
         });
         db.SaveChanges();
 
         AdjustmentAmount = 0;
         AdjustmentNotes = string.Empty;
+        SelectedRepaymentMode = AdvanceRepaymentMode.FullNextPayroll;
+        InstallmentsCount = 2;
         LoadAdjustments();
         _setStatus($"تم تسجيل بند مالي للموظف {AdjustmentEmployee.ArabicName}.");
     }
@@ -358,15 +462,13 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
     private void LoadLeaves()
     {
         Leaves.Clear();
-        var from = DateOnly.FromDateTime(FromDate);
-        var to = DateOnly.FromDateTime(ToDate);
         using var db = _dbFactory.CreateDbContext();
         var empMap = db.Employees.AsNoTracking().ToDictionary(e => e.Id, e => e.ArabicName);
 
         var list = db.LeaveRecords
             .AsNoTracking()
-            .Where(l => l.Date >= from && l.Date <= to)
             .OrderByDescending(l => l.Date)
+            .ThenByDescending(l => l.Id)
             .ToList();
 
         foreach (var l in list)
@@ -876,48 +978,52 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
         {
             FlowDirection = FlowDirection.RightToLeft,
             FontFamily = new FontFamily("Cairo, Segoe UI, Tahoma"),
-            FontSize = 10.5
+            FontSize = 11.5
         };
 
         var headerPara = new Paragraph
         {
             Margin = new Thickness(0, 0, 0, 10),
-            BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#CBD5E1")),
-            BorderThickness = new Thickness(0, 0, 0, 1),
+            BorderBrush = Brushes.Black,
+            BorderThickness = new Thickness(0, 0, 0, 1.5),
             Padding = new Thickness(0, 0, 0, 6)
         };
         headerPara.Inlines.Add(new Run(companyName + "\n")
         {
             FontSize = 15,
             FontWeight = FontWeights.Bold,
-            Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1B365D"))
+            Foreground = Brushes.Black
         });
         headerPara.Inlines.Add(new Run($"سجل الحضور والانصراف — {scopeTitle}")
         {
             FontSize = 11,
-            Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#334155"))
+            FontWeight = FontWeights.SemiBold,
+            Foreground = Brushes.Black
         });
         doc.Blocks.Add(headerPara);
 
-        var table = new Table { CellSpacing = 0, BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#CBD5E1")), BorderThickness = new Thickness(0.5) };
-        double[] colWeights = { 0.65, 1.85, 1.05, 0.72, 0.72, 0.8, 0.72, 0.75, 0.75, 1.05, 1.5 };
+        var table = new Table { CellSpacing = 0, BorderBrush = Brushes.Black, BorderThickness = new Thickness(1), FontSize = 11 };
+        double[] colWeights = { 0.58, 1.85, 1.05, 0.68, 0.68, 0.74, 0.66, 0.66, 0.66, 1.20, 1.55 };
         double weightSum = colWeights.Sum();
         foreach (var w in colWeights)
             table.Columns.Add(new TableColumn { Width = new GridLength(contentWidth * (w / weightSum)) });
 
-        var headerBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1B365D"));
-        var borderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#E2E8F0"));
-        var altRowBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F8FAFC"));
+        var headerBrush = Brushes.Black;
+        var borderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#666666"));
+        var altRowBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F2F2F2"));
 
         var headerGroup = new TableRowGroup();
         var headerRow = new TableRow { Background = headerBrush };
-        foreach (var h in new[] { "الكود", "اسم الموظف", "التاريخ", "الدخول", "الخروج", "العمل", "تأخير", "مبكر", "إضافي", "الحالة", "ملاحظة" })
+        string[] headers = { "الكود", "اسم الموظف", "التاريخ", "الدخول", "الخروج", "العمل", "التأخير", "مبكر", "الإضافي", "الحالة", "ملاحظة" };
+        for (int hi = 0; hi < headers.Length; hi++)
         {
-            headerRow.Cells.Add(new TableCell(new Paragraph(new Run(h))
+            var align = (hi == 0 || (hi >= 2 && hi <= 8)) ? TextAlignment.Center : TextAlignment.Right;
+            headerRow.Cells.Add(new TableCell(new Paragraph(new Run(headers[hi]))
             {
-                Margin = new Thickness(4, 5, 4, 5),
+                Margin = new Thickness(3, 5, 3, 5),
                 FontWeight = FontWeights.Bold,
-                Foreground = Brushes.White
+                Foreground = Brushes.White,
+                TextAlignment = align
             }));
         }
         headerGroup.Rows.Add(headerRow);
@@ -942,9 +1048,15 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
                 StatusToArabic(r.Status),
                 r.EditReason ?? ""
             };
-            foreach (var val in cells)
+            for (int ci = 0; ci < cells.Length; ci++)
             {
-                tr.Cells.Add(new TableCell(new Paragraph(new Run(val)) { Margin = new Thickness(4, 4, 4, 4) })
+                var align = (ci == 0 || (ci >= 2 && ci <= 8)) ? TextAlignment.Center : TextAlignment.Right;
+                tr.Cells.Add(new TableCell(new Paragraph(new Run(cells[ci]))
+                {
+                    Margin = new Thickness(3, 4.5, 3, 4.5),
+                    Foreground = Brushes.Black,
+                    TextAlignment = align
+                })
                 {
                     BorderBrush = borderBrush,
                     BorderThickness = new Thickness(0, 0, 0, 0.5)

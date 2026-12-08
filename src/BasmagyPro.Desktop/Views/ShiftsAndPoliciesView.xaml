@@ -228,15 +228,14 @@
                                     <TextBlock Text="2. قواعد الإضافي والجزاءات" FontSize="13" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}" VerticalAlignment="Center"/>
                                 </StackPanel>
 
-                                <Grid Margin="0,0,0,10">
+                                <Grid Margin="0,0,0,8">
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="1.2*"/>
-                                        <ColumnDefinition Width="0.9*"/>
-                                        <ColumnDefinition Width="0.9*"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0" Margin="0,0,8,0"
                                                 IsEnabled="{Binding IsFixedDeductionMethod}"
-                                                ToolTip="تحدد آلية خصم التأخير (عند اختيار راتب ثابت مع خصومات): بالدقيقة الفعلية (يُخصم كل دقيقة تأخير بأجرها)، أو بالشرائح (يُخصم جزء من اليوم حسب جدول الشرائح بالأسفل).">
+                                                ToolTip="تحدد آلية خصم التأخير (عند اختيار راتب ثابت مع خصومات): بالدقيقة الفعلية أو بالشرائح.">
                                         <StackPanel.Style>
                                             <Style TargetType="StackPanel">
                                                 <Style.Triggers>
@@ -258,19 +257,30 @@
                                             </ComboBox.ItemTemplate>
                                         </ComboBox>
                                     </StackPanel>
-                                    <StackPanel Grid.Column="1" Margin="0,0,8,0" ToolTip="معامل ضرب أجر وقت العمل الإضافي بعد انتهاء الوردية (الافتراضي: 1.5 أي ساعة الإضافي بساعة ونصف، أو 1.0 بساعة عادية).">
+
+                                    <StackPanel Grid.Column="1"
+                                                IsEnabled="{Binding IsFixedDeductionMethod}"
+                                                ToolTip="تحدد آلية خصم الانصراف المبكر قبل نهاية الوردية: بالدقيقة الفعلية أو بالشرائح.">
+                                        <StackPanel.Style>
+                                            <Style TargetType="StackPanel">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsFixedDeductionMethod}" Value="False">
+                                                        <Setter Property="Opacity" Value="0.45"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </StackPanel.Style>
                                         <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                                            <TextBlock Text="معامل الإضافي" Style="{StaticResource FieldLabelStyle}" Margin="0"/>
+                                            <TextBlock Text="طريقة خصم الانصراف المبكر" Style="{StaticResource FieldLabelStyle}" Margin="0"/>
                                             <TextBlock Text="&#xE946;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{StaticResource AccentBlue}" Opacity="0.75" VerticalAlignment="Center" Margin="5,1,0,0"/>
                                         </StackPanel>
-                                        <TextBox Text="{Binding OvertimeMultiplier}" Style="{StaticResource InputBoxStyle}"/>
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="2" ToolTip="الحد الأدنى للدقائق بعد وقت نهاية الوردية لكي يبدأ احتساب الإضافي (الافتراضي: 30 دقيقة). البقاء أقل من هذا الحد لا يُحسب إضافياً.">
-                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                                            <TextBlock Text="بداية الإضافي (د)" Style="{StaticResource FieldLabelStyle}" Margin="0"/>
-                                            <TextBlock Text="&#xE946;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{StaticResource AccentBlue}" Opacity="0.75" VerticalAlignment="Center" Margin="5,1,0,0"/>
-                                        </StackPanel>
-                                        <TextBox Text="{Binding OvertimeMinThresholdMinutes}" Style="{StaticResource InputBoxStyle}"/>
+                                        <ComboBox ItemsSource="{Binding DeductionModes}" SelectedItem="{Binding EarlyLeaveDeductionMode}" Style="{StaticResource InputComboStyle}">
+                                            <ComboBox.ItemTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding Converter={StaticResource ArabicEnumConverter}}"/>
+                                                </DataTemplate>
+                                            </ComboBox.ItemTemplate>
+                                        </ComboBox>
                                     </StackPanel>
                                 </Grid>
 
@@ -278,10 +288,20 @@
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" Margin="0,0,8,0"
+                                    <StackPanel Grid.Column="0" Margin="0,0,6,0" ToolTip="معامل ضرب أجر وقت العمل الإضافي بعد انتهاء الوردية (الافتراضي: 1.5).">
+                                        <TextBlock Text="معامل الإضافي" Style="{StaticResource FieldLabelStyle}" Margin="0,0,0,4"/>
+                                        <TextBox Text="{Binding OvertimeMultiplier}" Style="{StaticResource InputBoxStyle}"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Margin="0,0,6,0" ToolTip="الحد الأدنى للدقائق بعد نهاية الوردية لاحتساب الإضافي (الافتراضي: 30 دقيقة).">
+                                        <TextBlock Text="بداية الإضافي (د)" Style="{StaticResource FieldLabelStyle}" Margin="0,0,0,4"/>
+                                        <TextBox Text="{Binding OvertimeMinThresholdMinutes}" Style="{StaticResource InputBoxStyle}"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Margin="0,0,6,0"
                                                 IsEnabled="{Binding IsFixedDeductionMethod}"
-                                                ToolTip="عدد أيام الخصم مقابل كل يوم غياب بدون عذر أو إجازة (الافتراضي: 1 يوم بيوم، ويمكن رفعه إلى 1.5 أو 2 حسب اللائحة).">
+                                                ToolTip="عدد أيام الخصم مقابل كل يوم غياب بدون عذر (الافتراضي: 1).">
                                         <StackPanel.Style>
                                             <Style TargetType="StackPanel">
                                                 <Style.Triggers>
@@ -291,15 +311,12 @@
                                                 </Style.Triggers>
                                             </Style>
                                         </StackPanel.Style>
-                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                                            <TextBlock Text="خصم الغياب (أيام)" Style="{StaticResource FieldLabelStyle}" Margin="0"/>
-                                            <TextBlock Text="&#xE946;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{StaticResource AccentBlue}" Opacity="0.75" VerticalAlignment="Center" Margin="5,1,0,0"/>
-                                        </StackPanel>
+                                        <TextBlock Text="خصم الغياب (يوم)" Style="{StaticResource FieldLabelStyle}" Margin="0,0,0,4"/>
                                         <TextBox Text="{Binding AbsentPenaltyDays}" Style="{StaticResource InputBoxStyle}"/>
                                     </StackPanel>
-                                    <StackPanel Grid.Column="1"
+                                    <StackPanel Grid.Column="3"
                                                 IsEnabled="{Binding IsFixedDeductionMethod}"
-                                                ToolTip="مقدار الخصم بالأيام عندما يبصم الموظف مرة واحدة فقط في اليوم — حضور بدون انصراف أو العكس (الافتراضي: 0.5 نصف يوم).">
+                                                ToolTip="مقدار الخصم بالأيام لنقص البصمة (الافتراضي: 0.5).">
                                         <StackPanel.Style>
                                             <Style TargetType="StackPanel">
                                                 <Style.Triggers>
@@ -309,10 +326,7 @@
                                                 </Style.Triggers>
                                             </Style>
                                         </StackPanel.Style>
-                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                                            <TextBlock Text="خصم نقص البصمة (أيام)" Style="{StaticResource FieldLabelStyle}" Margin="0"/>
-                                            <TextBlock Text="&#xE946;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{StaticResource AccentBlue}" Opacity="0.75" VerticalAlignment="Center" Margin="5,1,0,0"/>
-                                        </StackPanel>
+                                        <TextBlock Text="نقص البصمة (يوم)" Style="{StaticResource FieldLabelStyle}" Margin="0,0,0,4"/>
                                         <TextBox Text="{Binding MissingPunchPenaltyDays}" Style="{StaticResource InputBoxStyle}"/>
                                     </StackPanel>
                                 </Grid>
@@ -320,7 +334,7 @@
                         </Border>
 
                         <!-- القسم 3: شرائح خصم التأخير -->
-                        <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,0,14"
+                        <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="10" Margin="0,0,0,10"
                                 IsEnabled="{Binding IsSlabsSectionActive}">
                             <Border.Style>
                                 <Style TargetType="Border">
@@ -333,44 +347,53 @@
                             </Border.Style>
                             <StackPanel>
                                 <DockPanel Margin="0,0,0,6">
-                                    <Button Content="+ إضافة شريحة" Command="{Binding AddSlabCommand}" IsEnabled="{Binding IsAdmin}"
-                                            Style="{StaticResource SecondaryButtonStyle}" DockPanel.Dock="Right" Padding="10,4" FontSize="11.5"/>
+                                    <Button Content="+ شريحة" Command="{Binding AddSlabCommand}" IsEnabled="{Binding IsAdmin}"
+                                            Style="{StaticResource SecondaryButtonStyle}" DockPanel.Dock="Right" Padding="10,3" FontSize="11"/>
                                     <StackPanel VerticalAlignment="Center">
                                         <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="&#xE8FD;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="{StaticResource AccentBlue}" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                            <TextBlock Text="3. شرائح خصم التأخير" FontSize="13" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}" VerticalAlignment="Center"/>
+                                            <TextBlock Text="&#xE8FD;" FontFamily="Segoe MDL2 Assets" FontSize="12.5" Foreground="{StaticResource AccentBlue}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                            <TextBlock Text="3. شرائح خصم التأخير" FontSize="12.5" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}" VerticalAlignment="Center"/>
                                         </StackPanel>
-                                        <TextBlock Text="تُطبق عند اختيار «بالشرائح» — أي تأخير أكبر من آخر شريحة يُخصم يوماً كاملاً (1.0)"
-                                                   FontSize="11" Foreground="{StaticResource TextMuted}" Margin="0,2,0,0"/>
+                                        <TextBlock Text="تُطبق عند اختيار «بالشرائح» للتأخير — تجاوز آخر شريحة يخصم يوماً كاملاً (1.0)"
+                                                   FontSize="10.5" Foreground="{StaticResource TextMuted}" Margin="0,1,0,0"/>
                                     </StackPanel>
                                 </DockPanel>
 
                                 <ItemsControl ItemsSource="{Binding LateSlabs}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Border Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,6">
+                                            <Border Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="7" Padding="8,5" Margin="0,0,0,5">
                                                 <Grid>
                                                     <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="82"/>
-                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="64"/>
+                                                        <ColumnDefinition Width="Auto"/>
                                                         <ColumnDefinition Width="*"/>
                                                         <ColumnDefinition Width="Auto"/>
                                                     </Grid.ColumnDefinitions>
 
-                                                    <Border Grid.Column="0" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="6" Padding="8,4" VerticalAlignment="Center" Margin="0,0,8,0">
-                                                        <TextBlock Text="{Binding DisplayTitle}" FontSize="12" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}" HorizontalAlignment="Center"/>
+                                                    <Border Grid.Column="0" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="5" Padding="6,3" VerticalAlignment="Center" Margin="0,0,8,0">
+                                                        <TextBlock Text="{Binding DisplayTitle}" FontSize="11" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}" HorizontalAlignment="Center"/>
                                                     </Border>
 
                                                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0"
-                                                                ToolTip="الحد الأقصى لدقائق التأخير في هذه الشريحة (مثال: 30 دقيقة).">
-                                                        <TextBlock Text="حتى (د):" FontSize="12" Foreground="{StaticResource TextDark}" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                                        <TextBox Text="{Binding MaxMinutes, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource InputBoxStyle}" Width="72" HorizontalContentAlignment="Center"/>
+                                                                ToolTip="الحد الأقصى لدقائق التأخير في هذه الشريحة">
+                                                        <TextBlock Text="حتى:" FontSize="11.5" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                                        <TextBox Text="{Binding MaxMinutes, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource InputBoxStyle}" Width="52" Padding="4,3" HorizontalContentAlignment="Center"/>
+                                                        <TextBlock Text="د" FontSize="11" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="3,0,0,0"/>
                                                     </StackPanel>
 
-                                                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0"
-                                                                ToolTip="عدد دقائق الخصم عند الوقوع في هذه الشريحة (مثال: 60 دقيقة للشريحة الأولى، 120 دقيقة للشريحة الثانية).">
-                                                        <TextBlock Text="الخصم (د):" FontSize="12" Foreground="{StaticResource TextDark}" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                                        <TextBox Text="{Binding PenaltyMinutes, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource InputBoxStyle}" Width="72" HorizontalContentAlignment="Center"/>
+                                                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,6,0"
+                                                                ToolTip="{Binding ValueTooltip}">
+                                                        <TextBlock Text="الخصم:" FontSize="11.5" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                                        <TextBox Text="{Binding PenaltyValue, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource InputBoxStyle}" Width="54" Padding="4,3" HorizontalContentAlignment="Center" Margin="0,0,4,0"/>
+                                                        <ComboBox ItemsSource="{Binding DataContext.PenaltyUnits, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                                  SelectedItem="{Binding PenaltyUnit}" Style="{StaticResource InputComboStyle}" Width="76" Padding="6,3" FontSize="11.5">
+                                                            <ComboBox.ItemTemplate>
+                                                                <DataTemplate>
+                                                                    <TextBlock Text="{Binding Converter={StaticResource ArabicEnumConverter}}"/>
+                                                                </DataTemplate>
+                                                            </ComboBox.ItemTemplate>
+                                                        </ComboBox>
                                                     </StackPanel>
 
                                                     <Button Grid.Column="3"
@@ -379,8 +402,88 @@
                                                             IsEnabled="{Binding DataContext.IsAdmin, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                             ToolTip="حذف هذه الشريحة"
                                                             Background="#FEF2F2" Foreground="#DC2626" BorderBrush="#FECACA" BorderThickness="1"
-                                                            Padding="8,6" Cursor="Hand" VerticalAlignment="Center">
-                                                        <TextBlock Text="&#xE74D;" FontFamily="Segoe MDL2 Assets" FontSize="12"/>
+                                                            Padding="7,5" Cursor="Hand" VerticalAlignment="Center">
+                                                        <TextBlock Text="&#xE74D;" FontFamily="Segoe MDL2 Assets" FontSize="11.5"/>
+                                                    </Button>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- القسم 4: شرائح خصم الانصراف المبكر -->
+                        <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="10" Margin="0,0,0,12"
+                                IsEnabled="{Binding IsEarlyLeaveSlabsActive}">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsEarlyLeaveSlabsActive}" Value="False">
+                                            <Setter Property="Opacity" Value="0.45"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,6">
+                                    <Button Content="+ شريحة" Command="{Binding AddEarlyLeaveSlabCommand}" IsEnabled="{Binding IsAdmin}"
+                                            Style="{StaticResource SecondaryButtonStyle}" DockPanel.Dock="Right" Padding="10,3" FontSize="11"/>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE8FD;" FontFamily="Segoe MDL2 Assets" FontSize="12.5" Foreground="{StaticResource AccentBlue}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                            <TextBlock Text="4. شرائح خصم الانصراف المبكر" FontSize="12.5" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <TextBlock Text="تُطبق عند اختيار «بالشرائح» للانصراف المبكر — تجاوز آخر شريحة يخصم يوماً كاملاً (1.0)"
+                                                   FontSize="10.5" Foreground="{StaticResource TextMuted}" Margin="0,1,0,0"/>
+                                    </StackPanel>
+                                </DockPanel>
+
+                                <ItemsControl ItemsSource="{Binding EarlyLeaveSlabs}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="7" Padding="8,5" Margin="0,0,0,5">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="64"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+
+                                                    <Border Grid.Column="0" Background="#FFF7ED" BorderBrush="#FED7AA" BorderThickness="1" CornerRadius="5" Padding="6,3" VerticalAlignment="Center" Margin="0,0,8,0">
+                                                        <TextBlock Text="{Binding DisplayTitle}" FontSize="11" FontWeight="Bold" Foreground="#9A3412" HorizontalAlignment="Center"/>
+                                                    </Border>
+
+                                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0"
+                                                                ToolTip="الحد الأقصى لدقائق الانصراف المبكر في هذه الشريحة">
+                                                        <TextBlock Text="حتى:" FontSize="11.5" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                                        <TextBox Text="{Binding MaxMinutes, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource InputBoxStyle}" Width="52" Padding="4,3" HorizontalContentAlignment="Center"/>
+                                                        <TextBlock Text="د" FontSize="11" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="3,0,0,0"/>
+                                                    </StackPanel>
+
+                                                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,6,0"
+                                                                ToolTip="{Binding ValueTooltip}">
+                                                        <TextBlock Text="الخصم:" FontSize="11.5" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                                        <TextBox Text="{Binding PenaltyValue, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource InputBoxStyle}" Width="54" Padding="4,3" HorizontalContentAlignment="Center" Margin="0,0,4,0"/>
+                                                        <ComboBox ItemsSource="{Binding DataContext.PenaltyUnits, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                                  SelectedItem="{Binding PenaltyUnit}" Style="{StaticResource InputComboStyle}" Width="76" Padding="6,3" FontSize="11.5">
+                                                            <ComboBox.ItemTemplate>
+                                                                <DataTemplate>
+                                                                    <TextBlock Text="{Binding Converter={StaticResource ArabicEnumConverter}}"/>
+                                                                </DataTemplate>
+                                                            </ComboBox.ItemTemplate>
+                                                        </ComboBox>
+                                                    </StackPanel>
+
+                                                    <Button Grid.Column="3"
+                                                            Command="{Binding DataContext.RemoveEarlyLeaveSlabCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                            CommandParameter="{Binding}"
+                                                            IsEnabled="{Binding DataContext.IsAdmin, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                            ToolTip="حذف هذه الشريحة"
+                                                            Background="#FEF2F2" Foreground="#DC2626" BorderBrush="#FECACA" BorderThickness="1"
+                                                            Padding="7,5" Cursor="Hand" VerticalAlignment="Center">
+                                                        <TextBlock Text="&#xE74D;" FontFamily="Segoe MDL2 Assets" FontSize="11.5"/>
                                                     </Button>
                                                 </Grid>
                                             </Border>

@@ -19,6 +19,8 @@ public class BasmagyDbContext : DbContext
     public DbSet<CompanySettings> CompanySettings => Set<CompanySettings>();
     public DbSet<OfficialHoliday> OfficialHolidays => Set<OfficialHoliday>();
     public DbSet<SalaryAdjustment> SalaryAdjustments => Set<SalaryAdjustment>();
+    public DbSet<PayrollArchiveBatch> PayrollArchiveBatches => Set<PayrollArchiveBatch>();
+    public DbSet<PayrollArchiveItem> PayrollArchiveItems => Set<PayrollArchiveItem>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -45,5 +47,11 @@ public class BasmagyDbContext : DbContext
         modelBuilder.Entity<OfficialHoliday>()
             .HasIndex(h => h.Date)
             .IsUnique();
+
+        modelBuilder.Entity<PayrollArchiveBatch>()
+            .HasMany(b => b.Items)
+            .WithOne(i => i.Batch)
+            .HasForeignKey(i => i.BatchId)
+            .OnDelete(DeleteBehavior.Cascade);
     }
 }

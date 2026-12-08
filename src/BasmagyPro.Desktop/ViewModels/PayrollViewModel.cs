@@ -25,6 +25,26 @@ public class PayrollPeriodOption
     public SalaryPeriod? Period { get; set; }
 }
 
+public class PayrollArchiveBatchDisplay
+{
+    public PayrollArchiveBatch Batch { get; init; } = null!;
+    public int Id => Batch.Id;
+    public string PeriodTitle => Batch.PeriodTitle;
+    public string DateRangeLabel => $"{Batch.FromDate:yyyy-MM-dd} ← {Batch.ToDate:yyyy-MM-dd}";
+    public string CycleLabel => Batch.SalaryPeriodFilter switch
+    {
+        SalaryPeriod.Weekly => "أسبوعي",
+        SalaryPeriod.Monthly => "شهري",
+        _ => "جميع الموظفين"
+    };
+    public DateTime ClosedAt => Batch.ClosedAt;
+    public string ClosedBy => Batch.ClosedBy;
+    public int EmployeesCount => Batch.EmployeesCount;
+    public decimal TotalNetPayroll => Batch.TotalNetPayroll;
+    public decimal TotalDeductions => Batch.TotalDeductions;
+    public decimal TotalOvertime => Batch.TotalOvertime;
+}
+
 public class PayrollViewModel : ViewModelBase, IDisposable
 {
     private readonly IDbContextFactory<BasmagyDbContext> _dbFactory;
@@ -34,8 +54,11 @@ public class PayrollViewModel : ViewModelBase, IDisposable
     private readonly AuthService _auth;
     private readonly Action<string> _setStatus;
     private readonly Action<DateTime, DateTime>? _calculateAttendanceForRange;
+    private readonly Action? _onPayrollDisbursed;
 
     public ObservableCollection<PayrollSummaryDto> PayrollRows { get; } = new();
+    public ObservableCollection<PayrollArchiveBatchDisplay> ArchiveBatches { get; } = new();
+    public ObservableCollection<PayrollSummaryDto> ArchiveRows { get; } = new();
 
     public List<PayrollPeriodOption> PeriodOptions { get; } = new()
     {
@@ -77,6 +100,25 @@ public class PayrollViewModel : ViewModelBase, IDisposable
         set => SetProperty(ref _selectedPayrollRow, value);
     }
 
+    private PayrollArchiveBatchDisplay? _selectedArchiveBatch;
+    public PayrollArchiveBatchDisplay? SelectedArchiveBatch
+    {
+        get => _selectedArchiveBatch;
+        set
+        {
+            if (SetProperty(ref _selectedArchiveBatch, value))
+            {
+                LoadArchiveBatchItems();
+                OnPropertyChanged(nameof(SelectedArchiveSummaryText));
+                CommandManager.InvalidateRequerySuggested();
+            }
+        }
+    }
+
+    public string SelectedArchiveSummaryText => SelectedArchiveBatch == null
+        ? "اختر فترة من القائمة لعرض كشف الرواتب المصروف"
+        : $"{SelectedArchiveBatch.PeriodTitle}  ({SelectedArchiveBatch.DateRangeLabel}) — {SelectedArchiveBatch.EmployeesCount} موظف — الصافي: {SelectedArchiveBatch.TotalNetPayroll:N2}";
+
     private DateTime _fromDate = new(DateTime.Today.Year, DateTime.Today.Month, 1);
     public DateTime FromDate { get => _fromDate; set => SetProperty(ref _fromDate, value); }
 
@@ -105,6 +147,11 @@ public class PayrollViewModel : ViewModelBase, IDisposable
     public ICommand ExportPayslipPdfCommand { get; }
     public ICommand PrintPayrollCommand { get; }
     public ICommand ShowEmployeeDetailsCommand { get; }
+    public ICommand CloseAndDisbursePayrollCommand { get; }
+    public ICommand PrintArchiveBatchCommand { get; }
+    public ICommand ExportArchivePdfCommand { get; }
+    public ICommand ExportArchiveExcelCommand { get; }
+    public ICommand ShowArchiveEmployeeDetailsCommand { get; }
 
     public PayrollViewModel(
         IDbContextFactory<BasmagyDbContext> dbFactory,
@@ -113,7 +160,8 @@ public class PayrollViewModel : ViewModelBase, IDisposable
         PdfReportService pdfService,
         AuthService auth,
         Action<string> setStatus,
-        Action<DateTime, DateTime>? calculateAttendanceForRange = null)
+        Action<DateTime, DateTime>? calculateAttendanceForRange = null,
+        Action? onPayrollDisbursed = null)
     {
         _dbFactory = dbFactory;
         _payrollEngine = payrollEngine;
@@ -122,6 +170,7 @@ public class PayrollViewModel : ViewModelBase, IDisposable
         _auth = auth;
         _setStatus = setStatus;
         _calculateAttendanceForRange = calculateAttendanceForRange;
+        _onPayrollDisbursed = onPayrollDisbursed;
 
         _selectedPeriodOption = PeriodOptions[0];
         _auth.AuthStateChanged += OnAuthStateChanged;
@@ -134,6 +183,11 @@ public class PayrollViewModel : ViewModelBase, IDisposable
         ExportPayslipPdfCommand = new RelayCommand(_ => ExportPayslipPdf(), _ => SelectedPayrollRow != null);
         PrintPayrollCommand = new RelayCommand(_ => PrintPayroll(), _ => PayrollRows.Count > 0);
         ShowEmployeeDetailsCommand = new RelayCommand(p => { if (p is PayrollSummaryDto row) ShowEmployeeDetails(row); });
+        CloseAndDisbursePayrollCommand = new RelayCommand(_ => CloseAndDisbursePayroll(), _ => PayrollRows.Count > 0);
+        PrintArchiveBatchCommand = new RelayCommand(_ => PrintArchiveBatch(), _ => SelectedArchiveBatch != null && ArchiveRows.Count > 0);
+        ExportArchivePdfCommand = new RelayCommand(_ => ExportArchivePdf(), _ => SelectedArchiveBatch != null && ArchiveRows.Count > 0);
+        ExportArchiveExcelCommand = new RelayCommand(_ => ExportArchiveExcel(), _ => SelectedArchiveBatch != null && ArchiveRows.Count > 0);
+        ShowArchiveEmployeeDetailsCommand = new RelayCommand(p => { if (p is PayrollSummaryDto row && SelectedArchiveBatch != null) ShowEmployeeDetailsForRange(row, SelectedArchiveBatch.Batch.FromDate, SelectedArchiveBatch.Batch.ToDate, SelectedArchiveBatch.PeriodTitle); });
 
         LoadData();
     }
@@ -156,7 +210,7 @@ public class PayrollViewModel : ViewModelBase, IDisposable
 
     public void LoadData()
     {
-        // يتم تحديث الرواتب عند الضغط على حساب الرواتب أو الفلاتر السريعة
+        LoadArchiveBatches();
     }
 
     public void ClearView()
@@ -166,6 +220,9 @@ public class PayrollViewModel : ViewModelBase, IDisposable
         TotalNetPayroll = 0m;
         TotalDeductions = 0m;
         TotalOvertime = 0m;
+        ArchiveBatches.Clear();
+        ArchiveRows.Clear();
+        SelectedArchiveBatch = null;
     }
 
     private void ApplyWeekFilter()
@@ -252,7 +309,9 @@ public class PayrollViewModel : ViewModelBase, IDisposable
 
             adjustments = db.SalaryAdjustments
                 .AsNoTracking()
-                .Where(a => a.Date >= from && a.Date <= to)
+                .Where(a => a.Type == AdjustmentType.Advance
+                    ? (!a.IsSettled && a.PaidAmount < a.Amount && a.Date <= to)
+                    : (a.Date >= from && a.Date <= to))
                 .ToList();
 
             leaves = db.LeaveRecords
@@ -346,9 +405,15 @@ public class PayrollViewModel : ViewModelBase, IDisposable
 
     private void ShowEmployeeDetails(PayrollSummaryDto row)
     {
-        var from = DateOnly.FromDateTime(FromDate);
-        var to = DateOnly.FromDateTime(ToDate);
+        ShowEmployeeDetailsForRange(
+            row,
+            DateOnly.FromDateTime(FromDate),
+            DateOnly.FromDateTime(ToDate),
+            PeriodTitle);
+    }
 
+    private void ShowEmployeeDetailsForRange(PayrollSummaryDto row, DateOnly from, DateOnly to, string periodTitle)
+    {
         using var db = _dbFactory.CreateDbContext();
         var settings = db.CompanySettings.AsNoTracking().FirstOrDefault();
         var companyName = settings?.CompanyName ?? "شركتي";
@@ -370,7 +435,10 @@ public class PayrollViewModel : ViewModelBase, IDisposable
 
         var adjustments = db.SalaryAdjustments
             .AsNoTracking()
-            .Where(a => a.EmployeeId == row.EmployeeId && a.Date >= from && a.Date <= to)
+            .Where(a => a.EmployeeId == row.EmployeeId &&
+                (a.Type == AdjustmentType.Advance
+                    ? a.Date <= to && (!a.IsSettled || a.PaidAmount > 0m)
+                    : (a.Date >= from && a.Date <= to)))
             .OrderBy(a => a.Date)
             .ToList();
 
@@ -384,7 +452,7 @@ public class PayrollViewModel : ViewModelBase, IDisposable
             row,
             from,
             to,
-            PeriodTitle,
+            periodTitle,
             companyName,
             settings?.LogoPath,
             shiftSummary,
@@ -397,6 +465,257 @@ public class PayrollViewModel : ViewModelBase, IDisposable
         dialog.ShowDialog();
     }
 
+    private void CloseAndDisbursePayroll()
+    {
+        if (!_auth.IsAdmin)
+        {
+            AppDialog.ShowWarning("صرف الرواتب وإغلاق الفترة متاح لمدير النظام فقط.", "صلاحية غير كافية");
+            return;
+        }
+        if (PayrollRows.Count == 0)
+        {
+            AppDialog.ShowWarning("يرجى حساب الرواتب أولاً قبل الصرف والإغلاق.");
+            return;
+        }
+
+        var from = DateOnly.FromDateTime(FromDate);
+        var to = DateOnly.FromDateTime(ToDate);
+        if (to < from)
+        {
+            AppDialog.ShowWarning("تاريخ النهاية يجب أن يكون أكبر من أو يساوي تاريخ البداية.");
+            return;
+        }
+
+        var empIds = PayrollRows.Select(r => r.EmployeeId).ToHashSet();
+
+        using (var checkDb = _dbFactory.CreateDbContext())
+        {
+            var overlap = checkDb.PayrollArchiveBatches
+                .AsNoTracking()
+                .Include(b => b.Items)
+                .Where(b => b.FromDate <= to && b.ToDate >= from)
+                .ToList()
+                .FirstOrDefault(b => b.Items.Any(i => empIds.Contains(i.EmployeeId)));
+
+            if (overlap != null)
+            {
+                AppDialog.ShowWarning(
+                    $"توجد فترة مصروفة ومغلقة بالفعل متداخلة مع هذه التواريخ لنفس الموظفين:\n" +
+                    $"«{overlap.PeriodTitle}» ({overlap.FromDate:yyyy-MM-dd} إلى {overlap.ToDate:yyyy-MM-dd}).\n\n" +
+                    "لا يمكن تكرار صرف نفس الفترة لمنع الازدواجية في الصرف وخصم السُلف.",
+                    "فترة مغلقة مسبقاً");
+                return;
+            }
+        }
+
+        string title = string.IsNullOrWhiteSpace(PeriodTitle) ? $"{from:yyyy-MM-dd} - {to:yyyy-MM-dd}" : PeriodTitle.Trim();
+        if (!AppDialog.Confirm(
+            $"هل تريد تأكيد صرف الرواتب وإغلاق الفترة؟\n\n" +
+            $"• الفترة: {title} ({from:yyyy-MM-dd} إلى {to:yyyy-MM-dd})\n" +
+            $"• عدد الموظفين: {PayrollRows.Count}\n" +
+            $"• إجمالي صافي الرواتب: {TotalNetPayroll:N2}\n\n" +
+            $"سيتم ترحيل الكشف إلى الأرشيف وتنزيل أقساط السُلف المستحقة من أرصدة الموظفين.",
+            "تأكيد صرف الرواتب وإغلاق الفترة"))
+        {
+            return;
+        }
+
+        int settledLoansCount = 0;
+        using (var db = _dbFactory.CreateDbContext())
+        using (var tx = db.Database.BeginTransaction())
+        {
+            var batch = new PayrollArchiveBatch
+            {
+                PeriodTitle = title,
+                FromDate = from,
+                ToDate = to,
+                SalaryPeriodFilter = SelectedPeriodOption?.Period,
+                ClosedAt = DateTime.Now,
+                ClosedBy = _auth.CurrentUsername,
+                EmployeesCount = PayrollRows.Count,
+                TotalNetPayroll = TotalNetPayroll,
+                TotalDeductions = TotalDeductions,
+                TotalOvertime = TotalOvertime
+            };
+
+            foreach (var r in PayrollRows)
+            {
+                batch.Items.Add(new PayrollArchiveItem
+                {
+                    EmployeeId = r.EmployeeId,
+                    DeviceUserId = r.DeviceUserId,
+                    ArabicName = r.ArabicName,
+                    Department = r.Department,
+                    BaseSalary = r.BaseSalary,
+                    PresentDays = r.PresentDays,
+                    AbsentDays = r.AbsentDays,
+                    LeaveDays = r.LeaveDays,
+                    MissingPunchDays = r.MissingPunchDays,
+                    TotalWorkedMinutes = r.TotalWorkedMinutes,
+                    TotalLateMinutes = r.TotalLateMinutes,
+                    TotalEarlyLeaveMinutes = r.TotalEarlyLeaveMinutes,
+                    TotalOvertimeMinutes = r.TotalOvertimeMinutes,
+                    OvertimeAmount = r.OvertimeAmount,
+                    BonusAmount = r.BonusAmount,
+                    AdvancesAmount = r.AdvancesAmount,
+                    PenaltiesAmount = r.PenaltiesAmount,
+                    AdjustmentsDeduction = r.AdjustmentsDeduction,
+                    TotalDeductions = r.TotalDeductions,
+                    NetSalary = r.NetSalary
+                });
+            }
+
+            db.PayrollArchiveBatches.Add(batch);
+
+            // تنزيل أقساط السُلف النشطة للموظفين المصروف لهم الراتب
+            var activeAdvances = db.SalaryAdjustments
+                .Where(a => a.Type == AdjustmentType.Advance &&
+                            !a.IsSettled &&
+                            a.Date <= to &&
+                            empIds.Contains(a.EmployeeId))
+                .ToList();
+
+            foreach (var adv in activeAdvances)
+            {
+                decimal due = adv.GetScheduledAdvanceDeduction();
+                if (due <= 0m) continue;
+                adv.PaidAmount = Math.Min(adv.Amount, Math.Round(adv.PaidAmount + due, 2));
+                if (adv.PaidAmount >= adv.Amount - 0.01m)
+                {
+                    adv.PaidAmount = adv.Amount;
+                    adv.IsSettled = true;
+                    settledLoansCount++;
+                }
+            }
+
+            db.AuditLogs.Add(new AuditLog
+            {
+                Username = _auth.CurrentUsername,
+                Action = "صرف الرواتب وإغلاق الفترة",
+                Details = $"{title} ({from:yyyy-MM-dd} - {to:yyyy-MM-dd}) — {PayrollRows.Count} موظف — صافي {TotalNetPayroll:N2}"
+            });
+
+            db.SaveChanges();
+            tx.Commit();
+        }
+
+        LoadArchiveBatches();
+        _onPayrollDisbursed?.Invoke();
+        CalculatePayroll();
+        _setStatus($"تم صرف وإغلاق فترة «{title}» وترحيلها للأرشيف وتحديث السُلف ({settledLoansCount} سلفة مكتملة السداد).");
+        AppDialog.ShowSuccess($"تم صرف الرواتب وإغلاق الفترة «{title}» بنجاح وترحيلها إلى تبويب الأرشيف.");
+    }
+
+    private void LoadArchiveBatches()
+    {
+        int? prevId = SelectedArchiveBatch?.Id;
+        ArchiveBatches.Clear();
+        using var db = _dbFactory.CreateDbContext();
+        var batches = db.PayrollArchiveBatches
+            .AsNoTracking()
+            .OrderByDescending(b => b.ClosedAt)
+            .ThenByDescending(b => b.Id)
+            .ToList();
+
+        foreach (var b in batches)
+            ArchiveBatches.Add(new PayrollArchiveBatchDisplay { Batch = b });
+
+        SelectedArchiveBatch = prevId.HasValue
+            ? ArchiveBatches.FirstOrDefault(x => x.Id == prevId.Value) ?? ArchiveBatches.FirstOrDefault()
+            : ArchiveBatches.FirstOrDefault();
+    }
+
+    private void LoadArchiveBatchItems()
+    {
+        ArchiveRows.Clear();
+        if (SelectedArchiveBatch == null) return;
+
+        using var db = _dbFactory.CreateDbContext();
+        var items = db.PayrollArchiveItems
+            .AsNoTracking()
+            .Where(i => i.BatchId == SelectedArchiveBatch.Id)
+            .OrderBy(i => i.DeviceUserId)
+            .ToList();
+
+        foreach (var i in items)
+        {
+            ArchiveRows.Add(new PayrollSummaryDto
+            {
+                EmployeeId = i.EmployeeId,
+                DeviceUserId = i.DeviceUserId,
+                ArabicName = i.ArabicName,
+                Department = i.Department,
+                BaseSalary = i.BaseSalary,
+                PresentDays = i.PresentDays,
+                AbsentDays = i.AbsentDays,
+                LeaveDays = i.LeaveDays,
+                MissingPunchDays = i.MissingPunchDays,
+                TotalWorkedMinutes = i.TotalWorkedMinutes,
+                TotalLateMinutes = i.TotalLateMinutes,
+                TotalEarlyLeaveMinutes = i.TotalEarlyLeaveMinutes,
+                TotalOvertimeMinutes = i.TotalOvertimeMinutes,
+                OvertimeAmount = i.OvertimeAmount,
+                BonusAmount = i.BonusAmount,
+                AdvancesAmount = i.AdvancesAmount,
+                PenaltiesAmount = i.PenaltiesAmount,
+                AdjustmentsDeduction = i.AdjustmentsDeduction,
+                TotalDeductions = i.TotalDeductions,
+                NetSalary = i.NetSalary
+            });
+        }
+    }
+
+    private void PrintArchiveBatch()
+    {
+        if (SelectedArchiveBatch == null || ArchiveRows.Count == 0) return;
+        using var db = _dbFactory.CreateDbContext();
+        var settings = db.CompanySettings.AsNoTracking().FirstOrDefault();
+        var companyName = settings?.CompanyName ?? "شركتي";
+        var b = SelectedArchiveBatch.Batch;
+
+        PrintPreviewDialog.ShowPreview(
+            contentWidth => BuildPayrollPrintDocument(companyName, contentWidth, ArchiveRows, b.PeriodTitle, b.FromDate, b.ToDate, b.TotalOvertime, b.TotalDeductions, b.TotalNetPayroll),
+            $"أرشيف الرواتب - {b.PeriodTitle}",
+            defaultLandscape: true);
+    }
+
+    private void ExportArchivePdf()
+    {
+        if (SelectedArchiveBatch == null || ArchiveRows.Count == 0) return;
+        var dlg = new SaveFileDialog
+        {
+            Title = "تصدير أرشيف الرواتب إلى PDF",
+            InitialDirectory = AppPaths.ReportsFolder,
+            FileName = $"PayrollArchive_{SelectedArchiveBatch.Batch.FromDate:yyyyMMdd}_{SelectedArchiveBatch.Batch.ToDate:yyyyMMdd}.pdf",
+            Filter = "PDF Document (*.pdf)|*.pdf"
+        };
+        if (dlg.ShowDialog() != true) return;
+
+        using var db = _dbFactory.CreateDbContext();
+        var settings = db.CompanySettings.AsNoTracking().FirstOrDefault();
+        var companyName = settings?.CompanyName ?? "شركتي";
+        _pdfService.ExportPayrollToPdf(ArchiveRows, dlg.FileName, companyName, SelectedArchiveBatch.PeriodTitle, settings?.LogoPath);
+        _setStatus($"تم تصدير أرشيف الرواتب PDF: {dlg.FileName}");
+        OpenFileShell(dlg.FileName);
+    }
+
+    private void ExportArchiveExcel()
+    {
+        if (SelectedArchiveBatch == null || ArchiveRows.Count == 0) return;
+        var dlg = new SaveFileDialog
+        {
+            Title = "تصدير أرشيف الرواتب إلى Excel",
+            InitialDirectory = AppPaths.ReportsFolder,
+            FileName = $"PayrollArchive_{SelectedArchiveBatch.Batch.FromDate:yyyyMMdd}_{SelectedArchiveBatch.Batch.ToDate:yyyyMMdd}.xlsx",
+            Filter = "Excel Workbook (*.xlsx)|*.xlsx"
+        };
+        if (dlg.ShowDialog() != true) return;
+
+        _excelService.ExportPayrollToExcel(ArchiveRows, dlg.FileName, SelectedArchiveBatch.PeriodTitle);
+        _setStatus($"تم تصدير أرشيف الرواتب Excel: {dlg.FileName}");
+        OpenFileShell(dlg.FileName);
+    }
+
     private void PrintPayroll()
     {
         if (PayrollRows.Count == 0) return;
@@ -405,26 +724,37 @@ public class PayrollViewModel : ViewModelBase, IDisposable
         var settings = db.CompanySettings.AsNoTracking().FirstOrDefault();
         var companyName = settings?.CompanyName ?? "شركتي";
 
+        var from = DateOnly.FromDateTime(FromDate);
+        var to = DateOnly.FromDateTime(ToDate);
         PrintPreviewDialog.ShowPreview(
-            contentWidth => BuildPayrollPrintDocument(companyName, contentWidth),
+            contentWidth => BuildPayrollPrintDocument(companyName, contentWidth, PayrollRows, PeriodTitle, from, to, TotalOvertime, TotalDeductions, TotalNetPayroll),
             $"كشف الرواتب - {PeriodTitle}",
             defaultLandscape: true);
         _setStatus($"تم فتح معاينة طباعة كشف الرواتب ({PayrollRows.Count} موظف).");
     }
 
-    private FlowDocument BuildPayrollPrintDocument(string companyName, double contentWidth)
+    private static FlowDocument BuildPayrollPrintDocument(
+        string companyName,
+        double contentWidth,
+        IReadOnlyCollection<PayrollSummaryDto> rows,
+        string periodTitle,
+        DateOnly from,
+        DateOnly to,
+        decimal totalOvertime,
+        decimal totalDeductions,
+        decimal totalNetPayroll)
     {
-        var navyBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1B365D"));
-        var darkBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#0F172A"));
-        var borderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#CBD5E1"));
-        var lightBorder = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#E2E8F0"));
-        var altBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F8FAFC"));
+        var blackBrush = Brushes.Black;
+        var borderBrush = Brushes.Black;
+        var cellBorder = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#666666"));
+        var altBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F2F2F2"));
+        var totalBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#E5E5E5"));
 
         var doc = new FlowDocument
         {
             FlowDirection = FlowDirection.RightToLeft,
             FontFamily = new FontFamily("Cairo, Segoe UI, Tahoma"),
-            FontSize = 9.5
+            FontSize = 11
         };
 
         var headerPara = new Paragraph
@@ -434,28 +764,30 @@ public class PayrollViewModel : ViewModelBase, IDisposable
             BorderThickness = new Thickness(0, 0, 0, 1.5),
             Padding = new Thickness(0, 0, 0, 6)
         };
-        headerPara.Inlines.Add(new Run(companyName + "\n") { FontSize = 15, FontWeight = FontWeights.Bold, Foreground = navyBrush });
-        headerPara.Inlines.Add(new Run($"كشف الرواتب الإجمالي — {PeriodTitle}  (من {FromDate:yyyy-MM-dd} إلى {ToDate:yyyy-MM-dd})") { FontSize = 11, Foreground = darkBrush });
+        headerPara.Inlines.Add(new Run(companyName + "\n") { FontSize = 15, FontWeight = FontWeights.Bold, Foreground = blackBrush });
+        headerPara.Inlines.Add(new Run($"كشف الرواتب الإجمالي — {periodTitle}  (من {from:yyyy-MM-dd} إلى {to:yyyy-MM-dd})") { FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = blackBrush });
         doc.Blocks.Add(headerPara);
 
-        var table = new Table { CellSpacing = 0, BorderBrush = borderBrush, BorderThickness = new Thickness(0.6) };
-        double[] colWeights = { 0.6, 1.6, 0.95, 0.9, 0.65, 0.65, 0.7, 0.85, 0.85, 0.8, 0.8, 0.9, 1.0 };
+        var table = new Table { CellSpacing = 0, BorderBrush = borderBrush, BorderThickness = new Thickness(1), FontSize = 10.5 };
+        double[] colWeights = { 0.52, 1.65, 0.85, 0.90, 0.55, 0.55, 0.62, 0.82, 0.82, 0.78, 0.78, 1.05, 1.05 };
         double weightSum = colWeights.Sum();
         foreach (var w in colWeights)
             table.Columns.Add(new TableColumn { Width = new GridLength(contentWidth * (w / weightSum)) });
 
         var headRg = new TableRowGroup();
-        var headRow = new TableRow { Background = navyBrush };
-        foreach (var h in new[] { "الكود", "الاسم", "القسم", "الأساسي", "حضور", "غياب", "إجازات", "الإضافي", "المكافآت", "السلف", "جزاءات", "الخصومات", "الصافي" })
+        var headRow = new TableRow { Background = blackBrush };
+        string[] headers = { "الكود", "الاسم", "القسم", "الأساسي", "حضور", "غياب", "إجازات", "الإضافي", "المكافآت", "السلف", "جزاءات", "الخصومات", "الصافي" };
+        for (int hi = 0; hi < headers.Length; hi++)
         {
-            headRow.Cells.Add(new TableCell(new Paragraph(new Run(h)) { Margin = new Thickness(3, 5, 3, 5), FontWeight = FontWeights.Bold, Foreground = Brushes.White }));
+            var align = (hi == 0 || (hi >= 4 && hi <= 6)) ? TextAlignment.Center : TextAlignment.Right;
+            headRow.Cells.Add(new TableCell(new Paragraph(new Run(headers[hi])) { Margin = new Thickness(2.5, 5, 2.5, 5), FontWeight = FontWeights.Bold, Foreground = Brushes.White, TextAlignment = align }));
         }
         headRg.Rows.Add(headRow);
         table.RowGroups.Add(headRg);
 
         var bodyRg = new TableRowGroup();
         int idx = 0;
-        foreach (var r in PayrollRows)
+        foreach (var r in rows)
         {
             var tr = new TableRow { Background = (idx++ % 2 == 1) ? altBg : Brushes.White };
             string[] cells =
@@ -476,41 +808,43 @@ public class PayrollViewModel : ViewModelBase, IDisposable
             };
             for (int c = 0; c < cells.Length; c++)
             {
+                var align = (c == 0 || (c >= 4 && c <= 6)) ? TextAlignment.Center : TextAlignment.Right;
                 var p = new Paragraph(new Run(cells[c]))
                 {
-                    Margin = new Thickness(3, 4, 3, 4),
+                    Margin = new Thickness(2.5, 4.5, 2.5, 4.5),
                     FontWeight = (c == cells.Length - 1) ? FontWeights.Bold : FontWeights.Normal,
-                    Foreground = darkBrush
+                    Foreground = blackBrush,
+                    TextAlignment = align
                 };
-                tr.Cells.Add(new TableCell(p) { BorderBrush = lightBorder, BorderThickness = new Thickness(0, 0, 0, 0.5) });
+                tr.Cells.Add(new TableCell(p) { BorderBrush = cellBorder, BorderThickness = new Thickness(0, 0, 0, 0.5) });
             }
             bodyRg.Rows.Add(tr);
         }
 
         // صف الإجمالي
-        var totalRow = new TableRow { Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#EFF6FF")) };
+        var totalRow = new TableRow { Background = totalBg };
         string[] totals =
         {
             "",
-            $"الإجمالي ({PayrollRows.Count})",
+            $"الإجمالي ({rows.Count})",
             "",
-            $"{PayrollRows.Sum(x => x.BaseSalary):N2}",
+            $"{rows.Sum(x => x.BaseSalary):N2}",
             "",
             "",
             "",
-            $"{TotalOvertime:N2}",
-            $"{PayrollRows.Sum(x => x.BonusAmount):N2}",
-            $"{PayrollRows.Sum(x => x.AdvancesAmount):N2}",
-            $"{PayrollRows.Sum(x => x.PenaltiesAmount):N2}",
-            $"{TotalDeductions:N2}",
-            $"{TotalNetPayroll:N2}"
+            $"{totalOvertime:N2}",
+            $"{rows.Sum(x => x.BonusAmount):N2}",
+            $"{rows.Sum(x => x.AdvancesAmount):N2}",
+            $"{rows.Sum(x => x.PenaltiesAmount):N2}",
+            $"{totalDeductions:N2}",
+            $"{totalNetPayroll:N2}"
         };
         foreach (var val in totals)
         {
-            totalRow.Cells.Add(new TableCell(new Paragraph(new Run(val)) { Margin = new Thickness(3, 5, 3, 5), FontWeight = FontWeights.Bold, Foreground = navyBrush })
+            totalRow.Cells.Add(new TableCell(new Paragraph(new Run(val)) { Margin = new Thickness(3, 5, 3, 5), FontWeight = FontWeights.Bold, Foreground = blackBrush })
             {
                 BorderBrush = borderBrush,
-                BorderThickness = new Thickness(0, 1, 0, 0.5)
+                BorderThickness = new Thickness(0, 1.2, 0, 0.5)
             });
         }
         bodyRg.Rows.Add(totalRow);

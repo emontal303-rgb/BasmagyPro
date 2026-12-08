@@ -100,8 +100,17 @@
                             </Style>
                         </DataGrid.RowStyle>
                         <DataGrid.Columns>
-                            <DataGridTextColumn Header="التاريخ" Binding="{Binding WorkDateDisplay}" Width="0.9*"/>
-                            <DataGridTextColumn Header="اليوم" Binding="{Binding DayNameArabic}" Width="0.75*"/>
+                            <DataGridTemplateColumn Header="التاريخ" Width="1.35*">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding WorkDateDisplay}" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{Binding DayNameArabic, StringFormat=' ({0})'}"
+                                                       FontSize="10.5" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="4,1,0,0"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
                             <DataGridTextColumn Header="الدخول" Binding="{Binding CheckInDisplay}" Width="0.65*"/>
                             <DataGridTextColumn Header="الخروج" Binding="{Binding CheckOutDisplay}" Width="0.65*"/>
                             <DataGridTextColumn Header="ساعات العمل" Binding="{Binding WorkedDisplay}" Width="0.8*"/>

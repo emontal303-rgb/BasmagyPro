@@ -18,6 +18,9 @@ public class ArabicEnumConverter : IValueConverter
             SalaryCalculationMethod.ActualWorkedHours => "بالساعة الفعلية",
             DeductionMode.PerActualMinute => "بالدقيقة الفعلية",
             DeductionMode.BySlabs => "بالشرائح",
+            SlabPenaltyUnit.Minutes => "دقيقة",
+            SlabPenaltyUnit.Hours => "ساعة",
+            SlabPenaltyUnit.Days => "يوم",
             AttendanceStatus.Present => "حضور",
             AttendanceStatus.Absent => "غياب",
             AttendanceStatus.MissingPunch => "نقص بصمة",
@@ -41,6 +44,8 @@ public class ArabicEnumConverter : IValueConverter
             AdjustmentType.Bonus => "مكافأة",
             AdjustmentType.Advance => "سُلفة",
             AdjustmentType.Penalty => "جزاء / خصم",
+            AdvanceRepaymentMode.FullNextPayroll => "خصم كامل مع الراتب القادم",
+            AdvanceRepaymentMode.Installments => "تقسيط على دفعات",
             bool b => b ? "نعم" : "لا",
             _ => value?.ToString() ?? string.Empty
         };
@@ -67,6 +72,34 @@ public class InverseBoolToVisibilityConverter : IValueConverter
 {
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
         => value is bool b && b ? Visibility.Collapsed : Visibility.Visible;
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+        => Binding.DoNothing;
+}
+
+public class ArabicDayOfWeekConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        DayOfWeek? day = value switch
+        {
+            DateOnly d => d.DayOfWeek,
+            DateTime dt => dt.DayOfWeek,
+            DayOfWeek dw => dw,
+            _ => null
+        };
+        return day switch
+        {
+            DayOfWeek.Saturday => "السبت",
+            DayOfWeek.Sunday => "الأحد",
+            DayOfWeek.Monday => "الاثنين",
+            DayOfWeek.Tuesday => "الثلاثاء",
+            DayOfWeek.Wednesday => "الأربعاء",
+            DayOfWeek.Thursday => "الخميس",
+            DayOfWeek.Friday => "الجمعة",
+            _ => string.Empty
+        };
+    }
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
         => Binding.DoNothing;

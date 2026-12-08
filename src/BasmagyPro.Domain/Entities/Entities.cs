@@ -24,6 +24,7 @@ public class PayrollPolicy
     public SalaryCalculationMethod CalculationMethod { get; set; } = SalaryCalculationMethod.FixedWithDeductions;
     public int WorkingDaysPerPeriod { get; set; } = 26; // 6 للأسبوعي، 26 للشهري
     public DeductionMode LateDeductionMode { get; set; } = DeductionMode.PerActualMinute;
+    public DeductionMode EarlyLeaveDeductionMode { get; set; } = DeductionMode.PerActualMinute;
     public double OvertimeMultiplier { get; set; } = 1.5;
     public int OvertimeMinThresholdMinutes { get; set; } = 30;
     public double MissingPunchPenaltyDays { get; set; } = 0.5;
@@ -34,31 +35,47 @@ public class PayrollPolicy
     public int Slab2MaxMinutes { get; set; } = 60;
     public double Slab2PenaltyDays { get; set; } = 0.5;
     public string? LateSlabsJson { get; set; }
+    public string? EarlyLeaveSlabsJson { get; set; }
 
     public List<LateSlabRule> GetEffectiveSlabs()
     {
-        if (!string.IsNullOrWhiteSpace(LateSlabsJson))
+        return ParseSlabsJson(LateSlabsJson, new List<LateSlabRule>
+        {
+            new() { MaxMinutes = Slab1MaxMinutes, PenaltyDays = Slab1PenaltyDays },
+            new() { MaxMinutes = Slab2MaxMinutes, PenaltyDays = Slab2PenaltyDays }
+        });
+    }
+
+    public List<LateSlabRule> GetEffectiveEarlyLeaveSlabs()
+    {
+        return ParseSlabsJson(EarlyLeaveSlabsJson, new List<LateSlabRule>
+        {
+            new() { MaxMinutes = 60, PenaltyUnit = SlabPenaltyUnit.Minutes, PenaltyValue = 60 },
+            new() { MaxMinutes = 120, PenaltyUnit = SlabPenaltyUnit.Minutes, PenaltyValue = 120 }
+        });
+    }
+
+    private static List<LateSlabRule> ParseSlabsJson(string? json, List<LateSlabRule> fallback)
+    {
+        if (!string.IsNullOrWhiteSpace(json))
         {
             try
             {
-                var parsed = JsonSerializer.Deserialize<List<LateSlabRule>>(LateSlabsJson);
+                var parsed = JsonSerializer.Deserialize<List<LateSlabRule>>(json);
                 if (parsed is { Count: > 0 })
                     return parsed.OrderBy(s => s.MaxMinutes).ToList();
             }
             catch { }
         }
-
-        return new List<LateSlabRule>
-        {
-            new() { MaxMinutes = Slab1MaxMinutes, PenaltyDays = Slab1PenaltyDays },
-            new() { MaxMinutes = Slab2MaxMinutes, PenaltyDays = Slab2PenaltyDays }
-        };
+        return fallback;
     }
 }
 
 public class LateSlabRule
 {
     public int MaxMinutes { get; set; }
+    public SlabPenaltyUnit PenaltyUnit { get; set; } = SlabPenaltyUnit.Minutes;
+    public double? PenaltyValue { get; set; }
     public int? PenaltyMinutes { get; set; }
     public double PenaltyDays { get; set; }
 }
@@ -179,4 +196,78 @@ public class SalaryAdjustment
     public AdjustmentType Type { get; set; } = AdjustmentType.Bonus;
     public decimal Amount { get; set; }
     public string Notes { get; set; } = string.Empty;
+
+    // إعدادات سداد السُلف (خصم كامل أو تقسيط)
+    public AdvanceRepaymentMode RepaymentMode { get; set; } = AdvanceRepaymentMode.FullNextPayroll;
+    public SalaryPeriod InstallmentPeriod { get; set; } = SalaryPeriod.Monthly;
+    public int InstallmentsCount { get; set; } = 1;
+    public decimal PaidAmount { get; set; }
+    public bool IsSettled { get; set; }
+
+    public decimal RemainingAmount => Math.Max(0m, Amount - PaidAmount);
+
+    public decimal GetScheduledAdvanceDeduction()
+    {
+        if (Type != AdjustmentType.Advance || IsSettled)
+            return 0m;
+
+        decimal remaining = RemainingAmount;
+        if (remaining <= 0m)
+            return 0m;
+
+        if (RepaymentMode == AdvanceRepaymentMode.FullNextPayroll || InstallmentsCount <= 1)
+            return remaining;
+
+        decimal installment = Math.Round(Amount / InstallmentsCount, 2, MidpointRounding.AwayFromZero);
+        if (installment <= 0m)
+            return remaining;
+
+        if (remaining <= installment || remaining - installment < 0.05m)
+            return remaining;
+
+        return installment;
+    }
+}
+
+public class PayrollArchiveBatch
+{
+    public int Id { get; set; }
+    public string PeriodTitle { get; set; } = string.Empty;
+    public DateOnly FromDate { get; set; }
+    public DateOnly ToDate { get; set; }
+    public SalaryPeriod? SalaryPeriodFilter { get; set; }
+    public DateTime ClosedAt { get; set; } = DateTime.Now;
+    public string ClosedBy { get; set; } = string.Empty;
+    public int EmployeesCount { get; set; }
+    public decimal TotalNetPayroll { get; set; }
+    public decimal TotalDeductions { get; set; }
+    public decimal TotalOvertime { get; set; }
+    public List<PayrollArchiveItem> Items { get; set; } = new();
+}
+
+public class PayrollArchiveItem
+{
+    public int Id { get; set; }
+    public int BatchId { get; set; }
+    public PayrollArchiveBatch? Batch { get; set; }
+    public int EmployeeId { get; set; }
+    public int DeviceUserId { get; set; }
+    public string ArabicName { get; set; } = string.Empty;
+    public string Department { get; set; } = string.Empty;
+    public decimal BaseSalary { get; set; }
+    public int PresentDays { get; set; }
+    public int AbsentDays { get; set; }
+    public int LeaveDays { get; set; }
+    public int MissingPunchDays { get; set; }
+    public int TotalWorkedMinutes { get; set; }
+    public int TotalLateMinutes { get; set; }
+    public int TotalEarlyLeaveMinutes { get; set; }
+    public int TotalOvertimeMinutes { get; set; }
+    public decimal OvertimeAmount { get; set; }
+    public decimal BonusAmount { get; set; }
+    public decimal AdvancesAmount { get; set; }
+    public decimal PenaltiesAmount { get; set; }
+    public decimal AdjustmentsDeduction { get; set; }
+    public decimal TotalDeductions { get; set; }
+    public decimal NetSalary { get; set; }
 }

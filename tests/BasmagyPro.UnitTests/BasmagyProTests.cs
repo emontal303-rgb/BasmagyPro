@@ -240,6 +240,70 @@ public class BasmagyProTests
     }
 
     [Fact]
+    public void PayrollEngine_ShouldCalculateMixedUnitsAndEarlyLeaveSlabs()
+    {
+        var engine = new PayrollEngine();
+        var shift = new Shift { RequiredDailyHours = 8.0 }; // 480 mins/day
+        var emp = new Employee
+        {
+            Id = 5,
+            DeviceUserId = 5,
+            BaseSalary = 2400m
+        };
+        var policy = new PayrollPolicy
+        {
+            WorkingDaysPerPeriod = 30, // daily = 80, hourly = 10, minute = 10/60
+            CalculationMethod = SalaryCalculationMethod.FixedWithDeductions,
+            LateDeductionMode = DeductionMode.BySlabs,
+            LateSlabsJson = "[{\"MaxMinutes\":30,\"PenaltyUnit\":1,\"PenaltyValue\":60},{\"MaxMinutes\":60,\"PenaltyUnit\":2,\"PenaltyValue\":2},{\"MaxMinutes\":90,\"PenaltyUnit\":3,\"PenaltyValue\":0.5}]",
+            EarlyLeaveDeductionMode = DeductionMode.BySlabs,
+            EarlyLeaveSlabsJson = "[{\"MaxMinutes\":60,\"PenaltyUnit\":1,\"PenaltyValue\":60},{\"MaxMinutes\":120,\"PenaltyUnit\":2,\"PenaltyValue\":2}]"
+        };
+        var records = new[]
+        {
+            new DailyAttendance { EmployeeId = 5, Status = AttendanceStatus.Present, LateMinutes = 20 },       // 60m = 10
+            new DailyAttendance { EmployeeId = 5, Status = AttendanceStatus.Present, LateMinutes = 45 },       // 2h = 20
+            new DailyAttendance { EmployeeId = 5, Status = AttendanceStatus.Present, LateMinutes = 80 },       // 0.5d = 40
+            new DailyAttendance { EmployeeId = 5, Status = AttendanceStatus.Present, EarlyLeaveMinutes = 50 }, // 60m = 10
+            new DailyAttendance { EmployeeId = 5, Status = AttendanceStatus.Present, EarlyLeaveMinutes = 100 } // 2h = 20
+        };
+
+        var summary = engine.CalculatePayroll(emp, shift, policy, records);
+        Assert.Equal(100m, summary.TotalDeductions);
+        Assert.Equal(2300m, summary.NetSalary);
+    }
+
+    [Fact]
+    public void PayrollEngine_ShouldCalculateInstallmentAdvances()
+    {
+        var engine = new PayrollEngine();
+        var shift = new Shift { RequiredDailyHours = 8.0 };
+        var emp = new Employee { Id = 6, DeviceUserId = 6, BaseSalary = 6000m };
+        var policy = new PayrollPolicy { WorkingDaysPerPeriod = 30, CalculationMethod = SalaryCalculationMethod.FixedWithDeductions };
+
+        var loan = new SalaryAdjustment
+        {
+            EmployeeId = 6,
+            Type = AdjustmentType.Advance,
+            Amount = 5000m,
+            RepaymentMode = AdvanceRepaymentMode.Installments,
+            InstallmentPeriod = SalaryPeriod.Monthly,
+            InstallmentsCount = 5,
+            PaidAmount = 0m
+        };
+
+        var summary1 = engine.CalculatePayroll(emp, shift, policy, Array.Empty<DailyAttendance>(), new[] { loan });
+        Assert.Equal(1000m, summary1.AdvancesAmount);
+        Assert.Equal(5000m, summary1.NetSalary);
+
+        loan.PaidAmount = 5000m;
+        loan.IsSettled = true;
+        var summarySettled = engine.CalculatePayroll(emp, shift, policy, Array.Empty<DailyAttendance>(), new[] { loan });
+        Assert.Equal(0m, summarySettled.AdvancesAmount);
+        Assert.Equal(6000m, summarySettled.NetSalary);
+    }
+
+    [Fact]
     public void AttendanceAndPayroll_ShouldHandleMultipleLeavesOnSameDay_AndUnpaidLeaveDeduction()
     {
         var attEngine = new AttendanceEngine();

@@ -4,6 +4,7 @@
     <FontFamily x:Key="CairoFont">pack://application:,,,/Resources/Fonts/#Cairo, Cairo, Segoe UI</FontFamily>
 
     <conv:ArabicEnumConverter x:Key="ArabicEnumConverter"/>
+    <conv:ArabicDayOfWeekConverter x:Key="ArabicDayOfWeekConverter"/>
     <conv:MinutesToHoursConverter x:Key="MinutesToHoursConverter"/>
     <conv:InverseBoolToVisibilityConverter x:Key="InverseBoolToVisibilityConverter"/>
     <BooleanToVisibilityConverter x:Key="BoolToVisibilityConverter"/>
@@ -291,13 +292,13 @@
         <Setter Property="FontSize" Value="13"/>
         <Setter Property="FontWeight" Value="SemiBold"/>
         <Setter Property="Padding" Value="18,8"/>
-        <Setter Property="Margin" Value="0,0,10,0"/>
+        <Setter Property="Margin" Value="0"/>
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="TabItem">
                     <Border x:Name="TabBorder" Background="White" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="9"
-                            Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+                            Margin="0,0,10,0" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
                         <ContentPresenter x:Name="ContentSite" ContentSource="Header"
                                           HorizontalAlignment="Center" VerticalAlignment="Center"
                                           RecognizesAccessKey="True"/>

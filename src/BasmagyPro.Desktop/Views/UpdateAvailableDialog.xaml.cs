@@ -7,6 +7,7 @@ public partial class UpdateAvailableDialog : Window
 {
     private readonly UpdateCheckResult _update;
     private readonly GitHubUpdateService _updateService;
+    private CancellationTokenSource? _downloadCts;
 
     public UpdateAvailableDialog(UpdateCheckResult update, GitHubUpdateService updateService)
     {
@@ -20,15 +21,25 @@ public partial class UpdateAvailableDialog : Window
 
     private async void Install_Click(object sender, RoutedEventArgs e)
     {
+        _downloadCts?.Dispose();
+        _downloadCts = new CancellationTokenSource();
+        var ct = _downloadCts.Token;
+
         InstallBtn.IsEnabled = false;
-        LaterBtn.IsEnabled = false;
+        LaterBtn.Visibility = Visibility.Collapsed;
+        CancelBtn.Visibility = Visibility.Visible;
+        CancelBtn.IsEnabled = true;
         ErrorText.Visibility = Visibility.Collapsed;
+        DownloadProgressBar.Value = 0;
+        DownloadPercentText.Text = "0%";
+        DownloadStatusText.Text = "جارٍ بدء تحميل التحديث...";
         DownloadProgressPanel.Visibility = Visibility.Visible;
 
         try
         {
             var progress = new Progress<(int Percent, long DownloadedBytes, long? TotalBytes)>(p =>
             {
+                if (ct.IsCancellationRequested) return;
                 if (p.TotalBytes.HasValue && p.TotalBytes.Value > 0)
                 {
                     DownloadProgressBar.IsIndeterminate = false;
@@ -48,9 +59,10 @@ public partial class UpdateAvailableDialog : Window
                 }
             });
 
-            bool launched = await _updateService.DownloadAndInstallAsync(_update, progress);
+            bool launched = await _updateService.DownloadAndInstallAsync(_update, progress, ct);
             if (launched)
             {
+                CancelBtn.IsEnabled = false;
                 DownloadStatusText.Text = _update.VelopackUpdateInfo != null
                     ? "تم التحميل! جارٍ تطبيق التحديث وإعادة التشغيل..."
                     : "تم التحميل! جارٍ فتح معالج التثبيت...";
@@ -61,18 +73,46 @@ public partial class UpdateAvailableDialog : Window
             }
             Close();
         }
+        catch (OperationCanceledException)
+        {
+            DownloadProgressPanel.Visibility = Visibility.Collapsed;
+            CancelBtn.Visibility = Visibility.Collapsed;
+            LaterBtn.Visibility = Visibility.Visible;
+            LaterBtn.IsEnabled = true;
+            InstallBtn.IsEnabled = true;
+            ErrorText.Text = "تم إلغاء تحميل التحديث.";
+            ErrorText.Visibility = Visibility.Visible;
+        }
         catch (Exception ex)
         {
             DownloadProgressPanel.Visibility = Visibility.Collapsed;
-            InstallBtn.IsEnabled = true;
+            CancelBtn.Visibility = Visibility.Collapsed;
+            LaterBtn.Visibility = Visibility.Visible;
             LaterBtn.IsEnabled = true;
+            InstallBtn.IsEnabled = true;
             ErrorText.Text = $"تعذر تحميل التحديث: {ex.Message}";
             ErrorText.Visibility = Visibility.Visible;
         }
     }
 
+    private void Cancel_Click(object sender, RoutedEventArgs e)
+    {
+        CancelBtn.IsEnabled = false;
+        DownloadStatusText.Text = "جارٍ إلغاء التحديث...";
+        _downloadCts?.Cancel();
+    }
+
     private void Later_Click(object sender, RoutedEventArgs e)
     {
+        _downloadCts?.Cancel();
         Close();
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _downloadCts?.Cancel();
+        _downloadCts?.Dispose();
+        _downloadCts = null;
+        base.OnClosed(e);
     }
 }

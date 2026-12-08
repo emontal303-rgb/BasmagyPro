@@ -45,7 +45,7 @@ public class PayrollEngine
 
         var empAdjustments = adjustments?.Where(a => a.EmployeeId == employee.Id).ToList() ?? new List<SalaryAdjustment>();
         decimal bonusAmount = Math.Round(empAdjustments.Where(a => a.Type == AdjustmentType.Bonus).Sum(a => Math.Max(0m, a.Amount)), 2);
-        decimal advancesAmount = Math.Round(empAdjustments.Where(a => a.Type == AdjustmentType.Advance).Sum(a => Math.Max(0m, a.Amount)), 2);
+        decimal advancesAmount = Math.Round(empAdjustments.Where(a => a.Type == AdjustmentType.Advance).Sum(a => a.GetScheduledAdvanceDeduction()), 2);
         decimal penaltiesAmount = Math.Round(empAdjustments.Where(a => a.Type == AdjustmentType.Penalty).Sum(a => Math.Max(0m, a.Amount)), 2);
         decimal adjustmentsDeduction = Math.Round(advancesAmount + penaltiesAmount, 2);
 
@@ -82,32 +82,15 @@ public class PayrollEngine
 
             // خصم التأخير
             if (policy.LateDeductionMode == DeductionMode.PerActualMinute)
-            {
                 deductions += totalLateMins * minuteRate;
-            }
             else
-            {
-                var slabs = policy.GetEffectiveSlabs();
-                foreach (var day in list.Where(d => d.LateMinutes > 0))
-                {
-                    var matched = slabs.FirstOrDefault(s => day.LateMinutes <= s.MaxMinutes);
-                    if (matched == null)
-                    {
-                        deductions += dailyRate;
-                    }
-                    else if (matched.PenaltyMinutes.HasValue)
-                    {
-                        deductions += Math.Max(0, matched.PenaltyMinutes.Value) * minuteRate;
-                    }
-                    else
-                    {
-                        deductions += dailyRate * (decimal)Math.Max(0.0, matched.PenaltyDays);
-                    }
-                }
-            }
+                deductions += CalculateSlabDeductions(list.Where(d => d.LateMinutes > 0).Select(d => d.LateMinutes), policy.GetEffectiveSlabs(), dailyRate, hourlyRate, minuteRate);
 
-            // خصم الانصراف المبكر بالدقيقة الفعلية
-            deductions += totalEarlyLeaveMins * minuteRate;
+            // خصم الانصراف المبكر
+            if (policy.EarlyLeaveDeductionMode == DeductionMode.PerActualMinute)
+                deductions += totalEarlyLeaveMins * minuteRate;
+            else
+                deductions += CalculateSlabDeductions(list.Where(d => d.EarlyLeaveMinutes > 0).Select(d => d.EarlyLeaveMinutes), policy.GetEffectiveEarlyLeaveSlabs(), dailyRate, hourlyRate, minuteRate);
 
             deductions = Math.Round(deductions + adjustmentsDeduction, 2);
             netSalary = Math.Max(0m, Math.Round(baseSalary + overtimeAmount + bonusAmount - deductions, 2));
@@ -136,5 +119,43 @@ public class PayrollEngine
             TotalDeductions = deductions,
             NetSalary = netSalary
         };
+    }
+
+    private static decimal CalculateSlabDeductions(
+        IEnumerable<int> violationMinutes,
+        List<LateSlabRule> slabs,
+        decimal dailyRate,
+        decimal hourlyRate,
+        decimal minuteRate)
+    {
+        decimal total = 0m;
+        foreach (var mins in violationMinutes)
+        {
+            var matched = slabs.FirstOrDefault(s => mins <= s.MaxMinutes);
+            if (matched == null)
+            {
+                total += dailyRate;
+            }
+            else if (matched.PenaltyValue.HasValue)
+            {
+                decimal val = (decimal)Math.Max(0.0, matched.PenaltyValue.Value);
+                total += matched.PenaltyUnit switch
+                {
+                    SlabPenaltyUnit.Minutes => val * minuteRate,
+                    SlabPenaltyUnit.Hours => val * hourlyRate,
+                    SlabPenaltyUnit.Days => val * dailyRate,
+                    _ => val * minuteRate
+                };
+            }
+            else if (matched.PenaltyMinutes.HasValue)
+            {
+                total += Math.Max(0, matched.PenaltyMinutes.Value) * minuteRate;
+            }
+            else
+            {
+                total += dailyRate * (decimal)Math.Max(0.0, matched.PenaltyDays);
+            }
+        }
+        return total;
     }
 }

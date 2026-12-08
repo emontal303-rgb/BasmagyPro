@@ -56,8 +56,22 @@ public class MainViewModel : ViewModelBase, IDisposable
     public string StatusMessage
     {
         get => _statusMessage;
-        set => SetProperty(ref _statusMessage, value);
+        set
+        {
+            SetProperty(ref _statusMessage, value);
+            if (!string.IsNullOrWhiteSpace(value))
+                TriggerStatusHighlight();
+        }
     }
+
+    private bool _isStatusHighlighted;
+    public bool IsStatusHighlighted
+    {
+        get => _isStatusHighlighted;
+        set => SetProperty(ref _isStatusHighlighted, value);
+    }
+
+    private DispatcherTimer? _statusHighlightTimer;
 
     private double _uiScale = 1.0;
     public double UiScale
@@ -141,7 +155,7 @@ public class MainViewModel : ViewModelBase, IDisposable
         _employeesVm = new EmployeesViewModel(_dbFactory, _auth, setStatus, SyncAttendanceFromRawPunches);
         _shiftsVm = new ShiftsAndPoliciesViewModel(_dbFactory, _auth, setStatus);
         _attendanceVm = new AttendanceViewModel(_dbFactory, attendanceEngine, excelService, pdfService, _auth, setStatus);
-        _payrollVm = new PayrollViewModel(_dbFactory, payrollEngine, excelService, pdfService, _auth, setStatus, CalculateAttendanceForRange);
+        _payrollVm = new PayrollViewModel(_dbFactory, payrollEngine, excelService, pdfService, _auth, setStatus, CalculateAttendanceForRange, () => _attendanceVm.LoadData());
         _settingsVm = new SettingsAndBackupViewModel(_dbFactory, _backup, cacheService, _auth, setStatus, OpenSwitchUserDialog, OnFactoryReset, OnDatabaseRestored, scale => UiScale = scale);
 
         using (var db = _dbFactory.CreateDbContext())
@@ -158,6 +172,9 @@ public class MainViewModel : ViewModelBase, IDisposable
         _usbTimer.Start();
         _ = CheckUsbDrivesAsync();
 
+        _statusHighlightTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.5) };
+        _statusHighlightTimer.Tick += OnStatusHighlightTimerTick;
+
         _ = CheckForUpdatesOnStartupAsync();
     }
 
@@ -172,6 +189,11 @@ public class MainViewModel : ViewModelBase, IDisposable
 
         _usbTimer.Stop();
         _usbTimer.Tick -= OnUsbTimerTick;
+        if (_statusHighlightTimer != null)
+        {
+            _statusHighlightTimer.Stop();
+            _statusHighlightTimer.Tick -= OnStatusHighlightTimerTick;
+        }
         _auth.AuthStateChanged -= OnAuthStateChanged;
 
         _employeesVm.Dispose();
@@ -263,7 +285,9 @@ public class MainViewModel : ViewModelBase, IDisposable
 
     private static List<string> FindLatestUsbDatFiles()
     {
-        var files = new List<string>();
+        var userCandidates = new List<FileInfo>();
+        var attLogCandidates = new List<FileInfo>();
+
         var removableDrives = DriveInfo.GetDrives()
             .Where(d => d.DriveType == DriveType.Removable && d.IsReady)
             .ToList();
@@ -271,23 +295,29 @@ public class MainViewModel : ViewModelBase, IDisposable
         foreach (var drive in removableDrives)
         {
             var root = drive.RootDirectory;
-            var datFiles = root.GetFiles("*.dat", SearchOption.TopDirectoryOnly);
+            var datFiles = root.GetFiles("*.dat", SearchOption.TopDirectoryOnly)
+                .Where(f => f.Length > 0)
+                .ToArray();
             if (datFiles.Length == 0) continue;
 
-            var userDat = datFiles
-                .Where(f => string.Equals(f.Name, "user.dat", StringComparison.OrdinalIgnoreCase))
-                .OrderByDescending(f => f.LastWriteTimeUtc)
-                .FirstOrDefault();
-            if (userDat != null)
-                files.Add(userDat.FullName);
-
-            var latestAttLog = datFiles
-                .Where(f => !string.Equals(f.Name, "user.dat", StringComparison.OrdinalIgnoreCase))
-                .OrderByDescending(f => f.LastWriteTimeUtc)
-                .FirstOrDefault();
-            if (latestAttLog != null)
-                files.Add(latestAttLog.FullName);
+            userCandidates.AddRange(datFiles.Where(f => string.Equals(f.Name, "user.dat", StringComparison.OrdinalIgnoreCase)));
+            attLogCandidates.AddRange(datFiles.Where(f => !string.Equals(f.Name, "user.dat", StringComparison.OrdinalIgnoreCase)));
         }
+
+        var files = new List<string>();
+        var latestUser = userCandidates
+            .OrderByDescending(f => f.LastWriteTimeUtc)
+            .ThenByDescending(f => f.Length)
+            .FirstOrDefault();
+        if (latestUser != null)
+            files.Add(latestUser.FullName);
+
+        var latestAttLog = attLogCandidates
+            .OrderByDescending(f => f.LastWriteTimeUtc)
+            .ThenByDescending(f => f.Length)
+            .FirstOrDefault();
+        if (latestAttLog != null)
+            files.Add(latestAttLog.FullName);
 
         return files;
     }
@@ -610,6 +640,23 @@ public class MainViewModel : ViewModelBase, IDisposable
 
         await _exporter.ExportToFileAsync(dlg.FileName, zkUsers);
         StatusMessage = $"تم تصدير {zkUsers.Count} موظف إلى ملف user.dat بنجاح.";
+    }
+
+    private void TriggerStatusHighlight()
+    {
+        IsStatusHighlighted = false;
+        IsStatusHighlighted = true;
+        if (_statusHighlightTimer != null)
+        {
+            _statusHighlightTimer.Stop();
+            _statusHighlightTimer.Start();
+        }
+    }
+
+    private void OnStatusHighlightTimerTick(object? sender, EventArgs e)
+    {
+        _statusHighlightTimer?.Stop();
+        IsStatusHighlighted = false;
     }
 
     private void CreateBackupNow()

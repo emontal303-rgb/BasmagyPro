@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace BasmagyPro.Desktop.ViewModels;
 
-public class LateSlabItem : ViewModelBase
+public class SlabRuleItem : ViewModelBase
 {
     private int _index = 1;
     public int Index
@@ -28,8 +28,27 @@ public class LateSlabItem : ViewModelBase
     private int _maxMinutes = 30;
     public int MaxMinutes { get => _maxMinutes; set => SetProperty(ref _maxMinutes, value); }
 
-    private int _penaltyMinutes = 60;
-    public int PenaltyMinutes { get => _penaltyMinutes; set => SetProperty(ref _penaltyMinutes, value); }
+    private SlabPenaltyUnit _penaltyUnit = SlabPenaltyUnit.Minutes;
+    public SlabPenaltyUnit PenaltyUnit
+    {
+        get => _penaltyUnit;
+        set
+        {
+            if (SetProperty(ref _penaltyUnit, value))
+                OnPropertyChanged(nameof(ValueTooltip));
+        }
+    }
+
+    private double _penaltyValue = 60;
+    public double PenaltyValue { get => _penaltyValue; set => SetProperty(ref _penaltyValue, value); }
+
+    public string ValueTooltip => PenaltyUnit switch
+    {
+        SlabPenaltyUnit.Minutes => "أدخل مدة الخصم بالدقائق (مثال: 60 أو 120)",
+        SlabPenaltyUnit.Hours => "أدخل مدة الخصم بالساعات (مثال: 1 أو 2 أو 1.5)",
+        SlabPenaltyUnit.Days => "أدخل مقدار الخصم بالأيام (مثال: 0.25 أو 0.5 أو 1)",
+        _ => "قيمة الخصم"
+    };
 }
 
 public class ShiftsAndPoliciesViewModel : ViewModelBase, IDisposable
@@ -40,12 +59,14 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase, IDisposable
 
     public ObservableCollection<Shift> Shifts { get; } = new();
     public ObservableCollection<PayrollPolicy> Policies { get; } = new();
-    public ObservableCollection<LateSlabItem> LateSlabs { get; } = new();
+    public ObservableCollection<SlabRuleItem> LateSlabs { get; } = new();
+    public ObservableCollection<SlabRuleItem> EarlyLeaveSlabs { get; } = new();
 
     public Array DaysOfWeek => Enum.GetValues(typeof(DayOfWeek));
-    public Array DeductionModes => Enum.GetValues(typeof(DeductionMode));
     public Array SalaryPeriods => Enum.GetValues(typeof(SalaryPeriod));
     public Array CalculationMethods => Enum.GetValues(typeof(SalaryCalculationMethod));
+    public Array DeductionModes => Enum.GetValues(typeof(DeductionMode));
+    public Array PenaltyUnits => Enum.GetValues(typeof(SlabPenaltyUnit));
 
     public bool IsAdmin => _auth.IsAdmin;
 
@@ -148,6 +169,7 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase, IDisposable
             {
                 OnPropertyChanged(nameof(IsFixedDeductionMethod));
                 OnPropertyChanged(nameof(IsSlabsSectionActive));
+                OnPropertyChanged(nameof(IsEarlyLeaveSlabsActive));
             }
         }
     }
@@ -163,8 +185,20 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase, IDisposable
         }
     }
 
+    private DeductionMode _earlyLeaveDeductionMode = DeductionMode.PerActualMinute;
+    public DeductionMode EarlyLeaveDeductionMode
+    {
+        get => _earlyLeaveDeductionMode;
+        set
+        {
+            if (SetProperty(ref _earlyLeaveDeductionMode, value))
+                OnPropertyChanged(nameof(IsEarlyLeaveSlabsActive));
+        }
+    }
+
     public bool IsFixedDeductionMethod => PolicyCalculationMethod == SalaryCalculationMethod.FixedWithDeductions;
     public bool IsSlabsSectionActive => IsFixedDeductionMethod && LateDeductionMode == DeductionMode.BySlabs;
+    public bool IsEarlyLeaveSlabsActive => IsFixedDeductionMethod && EarlyLeaveDeductionMode == DeductionMode.BySlabs;
 
     private double _overtimeMultiplier = 1.5;
     public double OvertimeMultiplier { get => _overtimeMultiplier; set => SetProperty(ref _overtimeMultiplier, value); }
@@ -196,6 +230,8 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase, IDisposable
     public ICommand SavePolicyCommand { get; }
     public ICommand AddSlabCommand { get; }
     public ICommand RemoveSlabCommand { get; }
+    public ICommand AddEarlyLeaveSlabCommand { get; }
+    public ICommand RemoveEarlyLeaveSlabCommand { get; }
 
     public ShiftsAndPoliciesViewModel(IDbContextFactory<BasmagyDbContext> dbFactory, AuthService auth, Action<string> setStatus)
     {
@@ -209,8 +245,10 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase, IDisposable
         SaveShiftCommand = new RelayCommand(_ => SaveShift());
         NewPolicyCommand = new RelayCommand(_ => ResetPolicyForm());
         SavePolicyCommand = new RelayCommand(_ => SavePolicy());
-        AddSlabCommand = new RelayCommand(_ => AddSlab());
-        RemoveSlabCommand = new RelayCommand(p => RemoveSlab(p as LateSlabItem));
+        AddSlabCommand = new RelayCommand(_ => AddSlabToCollection(LateSlabs, defaultMaxStep: 30));
+        RemoveSlabCommand = new RelayCommand(p => RemoveSlabFromCollection(LateSlabs, p as SlabRuleItem));
+        AddEarlyLeaveSlabCommand = new RelayCommand(_ => AddSlabToCollection(EarlyLeaveSlabs, defaultMaxStep: 60));
+        RemoveEarlyLeaveSlabCommand = new RelayCommand(p => RemoveSlabFromCollection(EarlyLeaveSlabs, p as SlabRuleItem));
 
         LoadData();
     }
@@ -363,8 +401,10 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase, IDisposable
         WorkingDaysPerPeriod = p.WorkingDaysPerPeriod;
         PolicyCalculationMethod = p.CalculationMethod;
         LateDeductionMode = p.LateDeductionMode;
+        EarlyLeaveDeductionMode = p.EarlyLeaveDeductionMode;
         OnPropertyChanged(nameof(IsFixedDeductionMethod));
         OnPropertyChanged(nameof(IsSlabsSectionActive));
+        OnPropertyChanged(nameof(IsEarlyLeaveSlabsActive));
         OvertimeMultiplier = p.OvertimeMultiplier;
         OvertimeMinThresholdMinutes = p.OvertimeMinThresholdMinutes;
         MissingPunchPenaltyDays = p.MissingPunchPenaltyDays;
@@ -374,16 +414,8 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase, IDisposable
         Slab2MaxMinutes = p.Slab2MaxMinutes;
         Slab2PenaltyDays = p.Slab2PenaltyDays;
 
-        LateSlabs.Clear();
-        foreach (var slab in p.GetEffectiveSlabs())
-        {
-            LateSlabs.Add(new LateSlabItem
-            {
-                MaxMinutes = slab.MaxMinutes,
-                PenaltyMinutes = slab.PenaltyMinutes ?? Math.Max(0, (int)Math.Round(slab.PenaltyDays * 240))
-            });
-        }
-        ReindexSlabs();
+        LoadSlabItems(LateSlabs, p.GetEffectiveSlabs());
+        LoadSlabItems(EarlyLeaveSlabs, p.GetEffectiveEarlyLeaveSlabs());
     }
 
     private void ResetPolicyForm()
@@ -398,8 +430,10 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase, IDisposable
         WorkingDaysPerPeriod = 26;
         PolicyCalculationMethod = SalaryCalculationMethod.FixedWithDeductions;
         LateDeductionMode = DeductionMode.PerActualMinute;
+        EarlyLeaveDeductionMode = DeductionMode.PerActualMinute;
         OnPropertyChanged(nameof(IsFixedDeductionMethod));
         OnPropertyChanged(nameof(IsSlabsSectionActive));
+        OnPropertyChanged(nameof(IsEarlyLeaveSlabsActive));
         OvertimeMultiplier = 1.5;
         OvertimeMinThresholdMinutes = 30;
         MissingPunchPenaltyDays = 0.5;
@@ -410,36 +444,73 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase, IDisposable
         Slab2PenaltyDays = 0.5;
 
         LateSlabs.Clear();
-        LateSlabs.Add(new LateSlabItem { MaxMinutes = 30, PenaltyMinutes = 60 });
-        LateSlabs.Add(new LateSlabItem { MaxMinutes = 60, PenaltyMinutes = 120 });
-        ReindexSlabs();
+        LateSlabs.Add(new SlabRuleItem { MaxMinutes = 30, PenaltyUnit = SlabPenaltyUnit.Minutes, PenaltyValue = 60 });
+        LateSlabs.Add(new SlabRuleItem { MaxMinutes = 60, PenaltyUnit = SlabPenaltyUnit.Minutes, PenaltyValue = 120 });
+        ReindexSlabs(LateSlabs);
+
+        EarlyLeaveSlabs.Clear();
+        EarlyLeaveSlabs.Add(new SlabRuleItem { MaxMinutes = 60, PenaltyUnit = SlabPenaltyUnit.Minutes, PenaltyValue = 60 });
+        EarlyLeaveSlabs.Add(new SlabRuleItem { MaxMinutes = 120, PenaltyUnit = SlabPenaltyUnit.Minutes, PenaltyValue = 120 });
+        ReindexSlabs(EarlyLeaveSlabs);
     }
 
-    private void AddSlab()
+    private static void LoadSlabItems(ObservableCollection<SlabRuleItem> target, List<LateSlabRule> source)
     {
-        var last = LateSlabs.LastOrDefault();
-        int nextMins = last != null ? last.MaxMinutes + 30 : 30;
-        int nextPenaltyMins = last != null ? last.PenaltyMinutes + 60 : 60;
-        LateSlabs.Add(new LateSlabItem { MaxMinutes = nextMins, PenaltyMinutes = nextPenaltyMins });
-        ReindexSlabs();
+        target.Clear();
+        foreach (var slab in source)
+        {
+            var unit = slab.PenaltyValue.HasValue
+                ? slab.PenaltyUnit
+                : slab.PenaltyMinutes.HasValue
+                    ? SlabPenaltyUnit.Minutes
+                    : SlabPenaltyUnit.Days;
+            double value = slab.PenaltyValue
+                ?? (slab.PenaltyMinutes.HasValue ? slab.PenaltyMinutes.Value : slab.PenaltyDays);
+
+            target.Add(new SlabRuleItem
+            {
+                MaxMinutes = slab.MaxMinutes,
+                PenaltyUnit = unit,
+                PenaltyValue = Math.Max(0.0, value)
+            });
+        }
+        ReindexSlabs(target);
     }
 
-    private void RemoveSlab(LateSlabItem? item)
+    private static void AddSlabToCollection(ObservableCollection<SlabRuleItem> target, int defaultMaxStep)
+    {
+        var last = target.LastOrDefault();
+        int nextMins = last != null ? last.MaxMinutes + defaultMaxStep : defaultMaxStep;
+        var unit = last?.PenaltyUnit ?? SlabPenaltyUnit.Minutes;
+        double step = unit switch
+        {
+            SlabPenaltyUnit.Minutes => 60,
+            SlabPenaltyUnit.Hours => 1,
+            SlabPenaltyUnit.Days => 0.25,
+            _ => 60
+        };
+        double nextVal = last != null ? Math.Round(last.PenaltyValue + step, 2) : step;
+
+        target.Add(new SlabRuleItem { MaxMinutes = nextMins, PenaltyUnit = unit, PenaltyValue = nextVal });
+        ReindexSlabs(target);
+    }
+
+    private static void RemoveSlabFromCollection(ObservableCollection<SlabRuleItem> target, SlabRuleItem? item)
     {
         if (item == null) return;
-        if (LateSlabs.Count <= 1)
+        if (target.Count <= 1)
         {
             AppDialog.ShowInfo("يجب الإبقاء على شريحة واحدة على الأقل في نظام الشرائح.");
             return;
         }
-        LateSlabs.Remove(item);
-        ReindexSlabs();
+        target.Remove(item);
+        ReindexSlabs(target);
     }
 
-    private void ReindexSlabs()
+    private static void ReindexSlabs(ObservableCollection<SlabRuleItem> target)
     {
-        for (int i = 0; i < LateSlabs.Count; i++)
-            LateSlabs[i].Index = i + 1;
+        for (int i = 0; i < target.Count; i++)
+            target[i].Index = i + 1;
     }
 
     private void SavePolicy()
@@ -483,26 +554,21 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase, IDisposable
         entity.WorkingDaysPerPeriod = Math.Max(1, WorkingDaysPerPeriod);
         entity.CalculationMethod = PolicyCalculationMethod;
         entity.LateDeductionMode = LateDeductionMode;
+        entity.EarlyLeaveDeductionMode = EarlyLeaveDeductionMode;
         entity.OvertimeMultiplier = Math.Max(0.0, OvertimeMultiplier);
         entity.OvertimeMinThresholdMinutes = Math.Max(0, OvertimeMinThresholdMinutes);
         entity.MissingPunchPenaltyDays = Math.Max(0.0, MissingPunchPenaltyDays);
         entity.AbsentPenaltyDays = Math.Max(0.0, AbsentPenaltyDays);
-        var orderedSlabs = LateSlabs
-            .Where(s => s.MaxMinutes > 0)
-            .OrderBy(s => s.MaxMinutes)
-            .Select(s => new LateSlabRule { MaxMinutes = s.MaxMinutes, PenaltyMinutes = Math.Max(0, s.PenaltyMinutes) })
-            .ToList();
-        if (orderedSlabs.Count == 0)
-        {
-            orderedSlabs.Add(new LateSlabRule { MaxMinutes = 30, PenaltyMinutes = 60 });
-            orderedSlabs.Add(new LateSlabRule { MaxMinutes = 60, PenaltyMinutes = 120 });
-        }
 
-        entity.LateSlabsJson = JsonSerializer.Serialize(orderedSlabs);
-        entity.Slab1MaxMinutes = orderedSlabs[0].MaxMinutes;
-        entity.Slab1PenaltyDays = orderedSlabs[0].PenaltyDays;
-        entity.Slab2MaxMinutes = orderedSlabs.Count > 1 ? orderedSlabs[1].MaxMinutes : orderedSlabs[0].MaxMinutes;
-        entity.Slab2PenaltyDays = orderedSlabs.Count > 1 ? orderedSlabs[1].PenaltyDays : orderedSlabs[0].PenaltyDays;
+        var orderedLateSlabs = BuildOrderedSlabRules(LateSlabs, 30, 60);
+        entity.LateSlabsJson = JsonSerializer.Serialize(orderedLateSlabs);
+        entity.Slab1MaxMinutes = orderedLateSlabs[0].MaxMinutes;
+        entity.Slab1PenaltyDays = orderedLateSlabs[0].PenaltyDays;
+        entity.Slab2MaxMinutes = orderedLateSlabs.Count > 1 ? orderedLateSlabs[1].MaxMinutes : orderedLateSlabs[0].MaxMinutes;
+        entity.Slab2PenaltyDays = orderedLateSlabs.Count > 1 ? orderedLateSlabs[1].PenaltyDays : orderedLateSlabs[0].PenaltyDays;
+
+        var orderedEarlySlabs = BuildOrderedSlabRules(EarlyLeaveSlabs, 60, 120);
+        entity.EarlyLeaveSlabsJson = JsonSerializer.Serialize(orderedEarlySlabs);
 
         // مزامنة إعدادات الفترة للموظفين المرتبطين بهذه السياسة
         if (_editingPolicyId.HasValue)
@@ -525,5 +591,25 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase, IDisposable
         db.SaveChanges();
         _setStatus($"تم حفظ سياسة الخصم: {entity.Name}");
         LoadData();
+    }
+
+    private static List<LateSlabRule> BuildOrderedSlabRules(IEnumerable<SlabRuleItem> items, int fallback1Max, int fallback2Max)
+    {
+        var ordered = items
+            .Where(s => s.MaxMinutes > 0)
+            .OrderBy(s => s.MaxMinutes)
+            .Select(s => new LateSlabRule
+            {
+                MaxMinutes = s.MaxMinutes,
+                PenaltyUnit = s.PenaltyUnit,
+                PenaltyValue = Math.Max(0.0, s.PenaltyValue)
+            })
+            .ToList();
+        if (ordered.Count == 0)
+        {
+            ordered.Add(new LateSlabRule { MaxMinutes = fallback1Max, PenaltyUnit = SlabPenaltyUnit.Minutes, PenaltyValue = 60 });
+            ordered.Add(new LateSlabRule { MaxMinutes = fallback2Max, PenaltyUnit = SlabPenaltyUnit.Minutes, PenaltyValue = 120 });
+        }
+        return ordered;
     }
 }

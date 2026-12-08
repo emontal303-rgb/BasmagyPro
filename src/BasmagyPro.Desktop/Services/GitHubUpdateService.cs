@@ -176,7 +176,8 @@ public class GitHubUpdateService
 
     public async Task<bool> DownloadAndInstallAsync(
         UpdateCheckResult update,
-        IProgress<(int Percent, long DownloadedBytes, long? TotalBytes)>? progress = null)
+        IProgress<(int Percent, long DownloadedBytes, long? TotalBytes)>? progress = null,
+        CancellationToken cancellationToken = default)
     {
         // 1) تطبيق التحديث التفاضلي (Delta) وإعادة التشغيل تلقائياً
         if (update.VelopackUpdateInfo != null)
@@ -187,8 +188,9 @@ public class GitHubUpdateService
             {
                 long estBytes = total.HasValue ? (total.Value * pct / 100) : 0;
                 progress?.Report((pct, estBytes, total));
-            });
+            }, cancellationToken);
 
+            cancellationToken.ThrowIfCancellationRequested();
             progress?.Report((100, total ?? 0, total));
             mgr.ApplyUpdatesAndRestart(update.VelopackUpdateInfo);
             return true;
@@ -209,11 +211,12 @@ public class GitHubUpdateService
         Directory.CreateDirectory(uniqueDir);
         string tempPath = Path.Combine(uniqueDir, fileName);
 
-        using (var response = await Http.GetAsync(update.DownloadUrl, HttpCompletionOption.ResponseHeadersRead))
+        try
         {
+            using var response = await Http.GetAsync(update.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             response.EnsureSuccessStatusCode();
             long? totalBytes = response.Content.Headers.ContentLength ?? update.AssetSizeBytes;
-            await using var contentStream = await response.Content.ReadAsStreamAsync();
+            await using var contentStream = await response.Content.ReadAsStreamAsync(cancellationToken);
             await using var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true);
 
             var buffer = new byte[81920];
@@ -222,9 +225,9 @@ public class GitHubUpdateService
             int read;
             int lastPercent = -1;
 
-            while ((read = await contentStream.ReadAsync(buffer)) > 0)
+            while ((read = await contentStream.ReadAsync(buffer, cancellationToken)) > 0)
             {
-                await fs.WriteAsync(buffer.AsMemory(0, read));
+                await fs.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
                 totalRead += read;
 
                 int pct = totalBytes.HasValue && totalBytes.Value > 0
@@ -239,7 +242,12 @@ public class GitHubUpdateService
             }
 
             progress?.Report((totalBytes.HasValue ? 100 : 0, totalRead, totalBytes));
-            await fs.FlushAsync();
+            await fs.FlushAsync(cancellationToken);
+        }
+        catch
+        {
+            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
+            throw;
         }
 
         Process.Start(new ProcessStartInfo(tempPath) { UseShellExecute = true });
