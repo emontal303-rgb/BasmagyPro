@@ -234,7 +234,18 @@
                                         <ColumnDefinition Width="0.9*"/>
                                         <ColumnDefinition Width="0.9*"/>
                                     </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" Margin="0,0,8,0" ToolTip="تحدد آلية خصم التأخير (عند اختيار راتب ثابت مع خصومات): بالدقيقة الفعلية (يُخصم كل دقيقة تأخير بأجرها)، أو بالشرائح (يُخصم جزء من اليوم حسب جدول الشرائح بالأسفل).">
+                                    <StackPanel Grid.Column="0" Margin="0,0,8,0"
+                                                IsEnabled="{Binding IsFixedDeductionMethod}"
+                                                ToolTip="تحدد آلية خصم التأخير (عند اختيار راتب ثابت مع خصومات): بالدقيقة الفعلية (يُخصم كل دقيقة تأخير بأجرها)، أو بالشرائح (يُخصم جزء من اليوم حسب جدول الشرائح بالأسفل).">
+                                        <StackPanel.Style>
+                                            <Style TargetType="StackPanel">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsFixedDeductionMethod}" Value="False">
+                                                        <Setter Property="Opacity" Value="0.45"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </StackPanel.Style>
                                         <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                                             <TextBlock Text="طريقة خصم التأخير" Style="{StaticResource FieldLabelStyle}" Margin="0"/>
                                             <TextBlock Text="&#xE946;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{StaticResource AccentBlue}" Opacity="0.75" VerticalAlignment="Center" Margin="5,1,0,0"/>
@@ -268,14 +279,36 @@
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" Margin="0,0,8,0" ToolTip="عدد أيام الخصم مقابل كل يوم غياب بدون عذر أو إجازة (الافتراضي: 1 يوم بيوم، ويمكن رفعه إلى 1.5 أو 2 حسب اللائحة).">
+                                    <StackPanel Grid.Column="0" Margin="0,0,8,0"
+                                                IsEnabled="{Binding IsFixedDeductionMethod}"
+                                                ToolTip="عدد أيام الخصم مقابل كل يوم غياب بدون عذر أو إجازة (الافتراضي: 1 يوم بيوم، ويمكن رفعه إلى 1.5 أو 2 حسب اللائحة).">
+                                        <StackPanel.Style>
+                                            <Style TargetType="StackPanel">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsFixedDeductionMethod}" Value="False">
+                                                        <Setter Property="Opacity" Value="0.45"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </StackPanel.Style>
                                         <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                                             <TextBlock Text="خصم الغياب (أيام)" Style="{StaticResource FieldLabelStyle}" Margin="0"/>
                                             <TextBlock Text="&#xE946;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{StaticResource AccentBlue}" Opacity="0.75" VerticalAlignment="Center" Margin="5,1,0,0"/>
                                         </StackPanel>
                                         <TextBox Text="{Binding AbsentPenaltyDays}" Style="{StaticResource InputBoxStyle}"/>
                                     </StackPanel>
-                                    <StackPanel Grid.Column="1" ToolTip="مقدار الخصم بالأيام عندما يبصم الموظف مرة واحدة فقط في اليوم — حضور بدون انصراف أو العكس (الافتراضي: 0.5 نصف يوم).">
+                                    <StackPanel Grid.Column="1"
+                                                IsEnabled="{Binding IsFixedDeductionMethod}"
+                                                ToolTip="مقدار الخصم بالأيام عندما يبصم الموظف مرة واحدة فقط في اليوم — حضور بدون انصراف أو العكس (الافتراضي: 0.5 نصف يوم).">
+                                        <StackPanel.Style>
+                                            <Style TargetType="StackPanel">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsFixedDeductionMethod}" Value="False">
+                                                        <Setter Property="Opacity" Value="0.45"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </StackPanel.Style>
                                         <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                                             <TextBlock Text="خصم نقص البصمة (أيام)" Style="{StaticResource FieldLabelStyle}" Margin="0"/>
                                             <TextBlock Text="&#xE946;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{StaticResource AccentBlue}" Opacity="0.75" VerticalAlignment="Center" Margin="5,1,0,0"/>
@@ -287,7 +320,17 @@
                         </Border>
 
                         <!-- القسم 3: شرائح خصم التأخير -->
-                        <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,0,14">
+                        <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,0,14"
+                                IsEnabled="{Binding IsSlabsSectionActive}">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsSlabsSectionActive}" Value="False">
+                                            <Setter Property="Opacity" Value="0.45"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
                             <StackPanel>
                                 <DockPanel Margin="0,0,0,6">
                                     <Button Content="+ إضافة شريحة" Command="{Binding AddSlabCommand}" IsEnabled="{Binding IsAdmin}"
@@ -325,9 +368,9 @@
                                                     </StackPanel>
 
                                                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0"
-                                                                ToolTip="مقدار الخصم بالأيام عند الوقوع في هذه الشريحة (مثال: 0.25 ربع يوم، 0.5 نصف يوم).">
-                                                        <TextBlock Text="الخصم (يوم):" FontSize="12" Foreground="{StaticResource TextDark}" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                                        <TextBox Text="{Binding PenaltyDays, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource InputBoxStyle}" Width="72" HorizontalContentAlignment="Center"/>
+                                                                ToolTip="عدد دقائق الخصم عند الوقوع في هذه الشريحة (مثال: 60 دقيقة للشريحة الأولى، 120 دقيقة للشريحة الثانية).">
+                                                        <TextBlock Text="الخصم (د):" FontSize="12" Foreground="{StaticResource TextDark}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                                        <TextBox Text="{Binding PenaltyMinutes, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource InputBoxStyle}" Width="72" HorizontalContentAlignment="Center"/>
                                                     </StackPanel>
 
                                                     <Button Grid.Column="3"

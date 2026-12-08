@@ -58,8 +58,37 @@
 
                                 <WrapPanel VerticalAlignment="Center">
                                     <Button Content="حساب / إعادة حساب الحضور" Command="{Binding CalculateAttendanceCommand}" Style="{StaticResource SuccessButtonStyle}" MinHeight="36" Padding="16,5" Margin="0,0,8,0"/>
-                                    <Button Content="تعديل يدوي للبصمة" Command="{Binding EditSelectedCommand}" Style="{StaticResource WarningButtonStyle}" MinHeight="36" Padding="16,5" Margin="0,0,8,0"/>
-                                    <Button Content="تصدير Excel" Command="{Binding ExportAttendanceExcelCommand}" Style="{StaticResource SecondaryButtonStyle}" MinHeight="36" Padding="14,5"/>
+                                    <Button Content="تعديل يدوي للبصمة" Command="{Binding EditSelectedCommand}" Style="{StaticResource WarningButtonStyle}" MinHeight="36" Padding="16,5" Margin="0,0,10,0"/>
+
+                                    <Border Width="1" Height="22" Background="#CBD5E1" Margin="0,0,10,0" VerticalAlignment="Center"/>
+
+                                    <Button Command="{Binding ExportAttendanceExcelCommand}" Style="{StaticResource SecondaryButtonStyle}" MinHeight="36" Padding="14,5"
+                                            ToolTip="تصدير السجلات المعروضة (أو الصفوف المحددة) إلى ملف Excel">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE8A5;" FontFamily="Segoe MDL2 Assets" FontSize="13" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                            <TextBlock Text="تصدير Excel" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+
+                                    <Border Width="1" Height="22" Background="#CBD5E1" Margin="8,0" VerticalAlignment="Center"/>
+
+                                    <Button Command="{Binding ExportAttendancePdfCommand}" Style="{StaticResource DangerButtonStyle}" MinHeight="36" Padding="14,5"
+                                            ToolTip="تصدير السجلات المعروضة (أو الصفوف المحددة) إلى ملف PDF">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xEA90;" FontFamily="Segoe MDL2 Assets" FontSize="13" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                            <TextBlock Text="تصدير PDF" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+
+                                    <Border Width="1" Height="22" Background="#CBD5E1" Margin="8,0" VerticalAlignment="Center"/>
+
+                                    <Button Command="{Binding PrintAttendanceCommand}" Style="{StaticResource PrimaryButtonStyle}" MinHeight="36" Padding="14,5"
+                                            ToolTip="طباعة السجلات حسب الموظف المحدد أو المجموعة المحددة من القائمة">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE749;" FontFamily="Segoe MDL2 Assets" FontSize="13" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                            <TextBlock Text="طباعة" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
                                 </WrapPanel>
                             </DockPanel>
                         </StackPanel>
@@ -68,6 +97,7 @@
                     <!-- جدول الحضور اليومي مقسم بالتواريخ -->
                     <Border Grid.Row="1" Style="{StaticResource CardBorderStyle}" Padding="14">
             <DataGrid x:Name="RecordsGrid" ItemsSource="{Binding GroupedRecords}" SelectedItem="{Binding SelectedRecord}"
+                      SelectionChanged="RecordsGrid_SelectionChanged"
                       AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False">
                 <DataGrid.GroupStyle>
                     <GroupStyle>

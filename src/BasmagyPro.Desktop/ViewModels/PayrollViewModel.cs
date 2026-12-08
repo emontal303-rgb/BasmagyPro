@@ -1,10 +1,15 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
+using System.Windows.Media;
 using BasmagyPro.Application.DTOs;
 using BasmagyPro.Application.Services;
 using BasmagyPro.Desktop.Services;
+using BasmagyPro.Desktop.Views;
 using BasmagyPro.Domain.Entities;
 using BasmagyPro.Domain.Enums;
 using BasmagyPro.Infrastructure.Export;
@@ -98,6 +103,8 @@ public class PayrollViewModel : ViewModelBase, IDisposable
     public ICommand ExportExcelCommand { get; }
     public ICommand ExportPdfCommand { get; }
     public ICommand ExportPayslipPdfCommand { get; }
+    public ICommand PrintPayrollCommand { get; }
+    public ICommand ShowEmployeeDetailsCommand { get; }
 
     public PayrollViewModel(
         IDbContextFactory<BasmagyDbContext> dbFactory,
@@ -125,6 +132,8 @@ public class PayrollViewModel : ViewModelBase, IDisposable
         ExportExcelCommand = new RelayCommand(_ => ExportExcel(), _ => PayrollRows.Count > 0);
         ExportPdfCommand = new RelayCommand(_ => ExportPdf(), _ => PayrollRows.Count > 0);
         ExportPayslipPdfCommand = new RelayCommand(_ => ExportPayslipPdf(), _ => SelectedPayrollRow != null);
+        PrintPayrollCommand = new RelayCommand(_ => PrintPayroll(), _ => PayrollRows.Count > 0);
+        ShowEmployeeDetailsCommand = new RelayCommand(p => { if (p is PayrollSummaryDto row) ShowEmployeeDetails(row); });
 
         LoadData();
     }
@@ -333,6 +342,187 @@ public class PayrollViewModel : ViewModelBase, IDisposable
         _pdfService.ExportPayslipToPdf(SelectedPayrollRow, dlg.FileName, companyName, PeriodTitle, settings?.LogoPath);
         _setStatus($"تم تصدير قسيمة راتب {SelectedPayrollRow.ArabicName} بنجاح.");
         OpenFileShell(dlg.FileName);
+    }
+
+    private void ShowEmployeeDetails(PayrollSummaryDto row)
+    {
+        var from = DateOnly.FromDateTime(FromDate);
+        var to = DateOnly.FromDateTime(ToDate);
+
+        using var db = _dbFactory.CreateDbContext();
+        var settings = db.CompanySettings.AsNoTracking().FirstOrDefault();
+        var companyName = settings?.CompanyName ?? "شركتي";
+
+        var emp = db.Employees
+            .AsNoTracking()
+            .Include(e => e.Shift)
+            .FirstOrDefault(e => e.Id == row.EmployeeId);
+
+        string shiftSummary = emp?.Shift != null
+            ? $"الوردية: {emp.Shift.Name} ({emp.Shift.StartTime:HH\\:mm} - {emp.Shift.EndTime:HH\\:mm})"
+            : "الوردية: غير محددة";
+
+        var attendanceRecords = db.DailyAttendances
+            .AsNoTracking()
+            .Where(a => a.EmployeeId == row.EmployeeId && a.WorkDate >= from && a.WorkDate <= to)
+            .OrderBy(a => a.WorkDate)
+            .ToList();
+
+        var adjustments = db.SalaryAdjustments
+            .AsNoTracking()
+            .Where(a => a.EmployeeId == row.EmployeeId && a.Date >= from && a.Date <= to)
+            .OrderBy(a => a.Date)
+            .ToList();
+
+        var leaves = db.LeaveRecords
+            .AsNoTracking()
+            .Where(l => l.EmployeeId == row.EmployeeId && l.Date >= from && l.Date <= to)
+            .OrderBy(l => l.Date)
+            .ToList();
+
+        var dialog = new EmployeePayrollDetailsDialog(
+            row,
+            from,
+            to,
+            PeriodTitle,
+            companyName,
+            settings?.LogoPath,
+            shiftSummary,
+            attendanceRecords,
+            adjustments,
+            leaves)
+        {
+            Owner = System.Windows.Application.Current?.MainWindow
+        };
+        dialog.ShowDialog();
+    }
+
+    private void PrintPayroll()
+    {
+        if (PayrollRows.Count == 0) return;
+
+        var dlg = new PrintDialog();
+        if (dlg.ShowDialog() != true) return;
+
+        using var db = _dbFactory.CreateDbContext();
+        var settings = db.CompanySettings.AsNoTracking().FirstOrDefault();
+        var companyName = settings?.CompanyName ?? "شركتي";
+
+        var doc = BuildPayrollPrintDocument(companyName);
+        doc.PageWidth = dlg.PrintableAreaWidth;
+        doc.PageHeight = dlg.PrintableAreaHeight;
+        doc.ColumnWidth = dlg.PrintableAreaWidth;
+        doc.PagePadding = new Thickness(26);
+
+        dlg.PrintDocument(((IDocumentPaginatorSource)doc).DocumentPaginator, $"كشف الرواتب - {PeriodTitle}");
+        _setStatus($"تم إرسال كشف الرواتب ({PayrollRows.Count} موظف) للطباعة.");
+    }
+
+    private FlowDocument BuildPayrollPrintDocument(string companyName)
+    {
+        var navyBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1B365D"));
+        var darkBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#0F172A"));
+        var borderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#CBD5E1"));
+        var lightBorder = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#E2E8F0"));
+        var altBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F8FAFC"));
+
+        var doc = new FlowDocument
+        {
+            FlowDirection = FlowDirection.RightToLeft,
+            FontFamily = new FontFamily("Cairo, Segoe UI, Tahoma"),
+            FontSize = 9.5
+        };
+
+        var headerPara = new Paragraph
+        {
+            Margin = new Thickness(0, 0, 0, 10),
+            BorderBrush = borderBrush,
+            BorderThickness = new Thickness(0, 0, 0, 1.5),
+            Padding = new Thickness(0, 0, 0, 6)
+        };
+        headerPara.Inlines.Add(new Run(companyName + "\n") { FontSize = 15, FontWeight = FontWeights.Bold, Foreground = navyBrush });
+        headerPara.Inlines.Add(new Run($"كشف الرواتب الإجمالي — {PeriodTitle}  (من {FromDate:yyyy-MM-dd} إلى {ToDate:yyyy-MM-dd})") { FontSize = 11, Foreground = darkBrush });
+        doc.Blocks.Add(headerPara);
+
+        var table = new Table { CellSpacing = 0, BorderBrush = borderBrush, BorderThickness = new Thickness(0.6) };
+        double[] widths = { 34, 106, 62, 58, 34, 34, 38, 52, 52, 50, 50, 56, 64 };
+        foreach (var w in widths)
+            table.Columns.Add(new TableColumn { Width = new GridLength(w) });
+
+        var headRg = new TableRowGroup();
+        var headRow = new TableRow { Background = navyBrush };
+        foreach (var h in new[] { "الكود", "الاسم", "القسم", "الأساسي", "حضور", "غياب", "إجازات", "الإضافي", "المكافآت", "السلف", "جزاءات", "الخصومات", "الصافي" })
+        {
+            headRow.Cells.Add(new TableCell(new Paragraph(new Run(h)) { Margin = new Thickness(3, 5, 3, 5), FontWeight = FontWeights.Bold, Foreground = Brushes.White }));
+        }
+        headRg.Rows.Add(headRow);
+        table.RowGroups.Add(headRg);
+
+        var bodyRg = new TableRowGroup();
+        int idx = 0;
+        foreach (var r in PayrollRows)
+        {
+            var tr = new TableRow { Background = (idx++ % 2 == 1) ? altBg : Brushes.White };
+            string[] cells =
+            {
+                r.DeviceUserId.ToString(),
+                r.ArabicName,
+                r.Department,
+                $"{r.BaseSalary:N2}",
+                r.PresentDays.ToString(),
+                r.AbsentDays.ToString(),
+                r.LeaveDays.ToString(),
+                $"{r.OvertimeAmount:N2}",
+                $"{r.BonusAmount:N2}",
+                $"{r.AdvancesAmount:N2}",
+                $"{r.PenaltiesAmount:N2}",
+                $"{r.TotalDeductions:N2}",
+                $"{r.NetSalary:N2}"
+            };
+            for (int c = 0; c < cells.Length; c++)
+            {
+                var p = new Paragraph(new Run(cells[c]))
+                {
+                    Margin = new Thickness(3, 4, 3, 4),
+                    FontWeight = (c == cells.Length - 1) ? FontWeights.Bold : FontWeights.Normal,
+                    Foreground = darkBrush
+                };
+                tr.Cells.Add(new TableCell(p) { BorderBrush = lightBorder, BorderThickness = new Thickness(0, 0, 0, 0.5) });
+            }
+            bodyRg.Rows.Add(tr);
+        }
+
+        // صف الإجمالي
+        var totalRow = new TableRow { Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#EFF6FF")) };
+        string[] totals =
+        {
+            "",
+            $"الإجمالي ({PayrollRows.Count})",
+            "",
+            $"{PayrollRows.Sum(x => x.BaseSalary):N2}",
+            "",
+            "",
+            "",
+            $"{TotalOvertime:N2}",
+            $"{PayrollRows.Sum(x => x.BonusAmount):N2}",
+            $"{PayrollRows.Sum(x => x.AdvancesAmount):N2}",
+            $"{PayrollRows.Sum(x => x.PenaltiesAmount):N2}",
+            $"{TotalDeductions:N2}",
+            $"{TotalNetPayroll:N2}"
+        };
+        foreach (var val in totals)
+        {
+            totalRow.Cells.Add(new TableCell(new Paragraph(new Run(val)) { Margin = new Thickness(3, 5, 3, 5), FontWeight = FontWeights.Bold, Foreground = navyBrush })
+            {
+                BorderBrush = borderBrush,
+                BorderThickness = new Thickness(0, 1, 0, 0.5)
+            });
+        }
+        bodyRg.Rows.Add(totalRow);
+
+        table.RowGroups.Add(bodyRg);
+        doc.Blocks.Add(table);
+        return doc;
     }
 
     private static void OpenFileShell(string path)

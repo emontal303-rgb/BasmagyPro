@@ -140,7 +140,7 @@ public class MainViewModel : ViewModelBase, IDisposable
         _dashboardVm = new DashboardViewModel(_dbFactory, ImportUsbCommand, AutoImportUsbCommand, NavigateEmployeesCommand, NavigateAttendanceCommand, OpenEmployeeSettings);
         _employeesVm = new EmployeesViewModel(_dbFactory, _auth, setStatus, SyncAttendanceFromRawPunches);
         _shiftsVm = new ShiftsAndPoliciesViewModel(_dbFactory, _auth, setStatus);
-        _attendanceVm = new AttendanceViewModel(_dbFactory, attendanceEngine, excelService, _auth, setStatus);
+        _attendanceVm = new AttendanceViewModel(_dbFactory, attendanceEngine, excelService, pdfService, _auth, setStatus);
         _payrollVm = new PayrollViewModel(_dbFactory, payrollEngine, excelService, pdfService, _auth, setStatus, CalculateAttendanceForRange);
         _settingsVm = new SettingsAndBackupViewModel(_dbFactory, _backup, cacheService, _auth, setStatus, OpenSwitchUserDialog, OnFactoryReset, OnDatabaseRestored, scale => UiScale = scale);
 

@@ -59,6 +59,7 @@ public class PayrollPolicy
 public class LateSlabRule
 {
     public int MaxMinutes { get; set; }
+    public int? PenaltyMinutes { get; set; }
     public double PenaltyDays { get; set; }
 }
 

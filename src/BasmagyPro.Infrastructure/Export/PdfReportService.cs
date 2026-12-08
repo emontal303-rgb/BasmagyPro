@@ -1,4 +1,6 @@
 using BasmagyPro.Application.DTOs;
+using BasmagyPro.Domain.Entities;
+using BasmagyPro.Domain.Enums;
 using QuestPDF.Drawing;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
@@ -213,6 +215,96 @@ public class PdfReportService
             });
         }).GeneratePdf(outputPath);
     }
+
+    public void ExportAttendanceToPdf(IEnumerable<DailyAttendance> rows, string outputPath, string companyName, string periodTitle, string? logoPath = null)
+    {
+        QuestPDF.Settings.License = LicenseType.Community;
+        EnsureFontsRegistered();
+        var list = rows.ToList();
+        var logoBytes = TryLoadLogoBytes(logoPath);
+
+        Document.Create(container =>
+        {
+            container.Page(page =>
+            {
+                page.Size(PageSizes.A4.Landscape());
+                page.Margin(20);
+                page.ContentFromRightToLeft();
+                page.DefaultTextStyle(x => x.FontFamily("Cairo").FontSize(9));
+
+                page.Header().BorderBottom(1).BorderColor("#CBD5E1").PaddingBottom(8).Row(row =>
+                {
+                    row.RelativeItem().AlignMiddle().Column(col =>
+                    {
+                        col.Item().Text(companyName).Bold().FontSize(16).FontColor("#1B365D");
+                        col.Item().Text($"سجل الحضور والانصراف — {periodTitle}").FontSize(11);
+                    });
+
+                    if (logoBytes != null)
+                    {
+                        row.ConstantItem(72).Height(44).AlignMiddle().AlignLeft()
+                            .Image(logoBytes).FitArea();
+                    }
+                });
+
+                page.Content().PaddingVertical(10).Table(table =>
+                {
+                    table.ColumnsDefinition(cols =>
+                    {
+                        cols.ConstantColumn(36);     // الكود
+                        cols.RelativeColumn(1.6f);   // اسم الموظف
+                        cols.ConstantColumn(68);     // التاريخ
+                        cols.ConstantColumn(44);     // الدخول
+                        cols.ConstantColumn(44);     // الخروج
+                        cols.ConstantColumn(56);     // ساعات العمل
+                        cols.ConstantColumn(52);     // التأخير
+                        cols.ConstantColumn(62);     // انصراف مبكر
+                        cols.ConstantColumn(52);     // الإضافي
+                        cols.RelativeColumn(0.95f);  // الحالة
+                        cols.RelativeColumn(1.2f);   // ملاحظة
+                    });
+
+                    table.Header(h =>
+                    {
+                        foreach (var title in new[] { "الكود", "اسم الموظف", "التاريخ", "الدخول", "الخروج", "العمل", "التأخير (د)", "مبكر (د)", "الإضافي (د)", "الحالة", "ملاحظة" })
+                            h.Cell().Background("#1B365D").Padding(4).Text(title).FontColor(Colors.White).Bold();
+                    });
+
+                    foreach (var r in list)
+                    {
+                        table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text((r.Employee?.DeviceUserId ?? 0).ToString());
+                        table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text(r.Employee?.ArabicName ?? "");
+                        table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text(r.WorkDate.ToString("yyyy-MM-dd"));
+                        table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text(r.CheckIn?.ToString("HH:mm") ?? "-");
+                        table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text(r.CheckOut?.ToString("HH:mm") ?? "-");
+                        table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text($"{r.WorkedMinutes / 60:D2}:{r.WorkedMinutes % 60:D2}");
+                        table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text(r.LateMinutes.ToString());
+                        table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text(r.EarlyLeaveMinutes.ToString());
+                        table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text(r.OvertimeMinutes.ToString());
+                        table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text(StatusToArabic(r.Status));
+                        table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text(r.EditReason ?? "");
+                    }
+                });
+
+                page.Footer().AlignCenter().Text(x =>
+                {
+                    x.Span("Basmagy Pro — صفحة ");
+                    x.CurrentPageNumber();
+                });
+            });
+        }).GeneratePdf(outputPath);
+    }
+
+    private static string StatusToArabic(AttendanceStatus status) => status switch
+    {
+        AttendanceStatus.Present => "حضور",
+        AttendanceStatus.Absent => "غياب",
+        AttendanceStatus.MissingPunch => "نقص بصمة",
+        AttendanceStatus.WeeklyOff => "إجازة أسبوعية",
+        AttendanceStatus.Leave => "إجازة",
+        AttendanceStatus.Holiday => "عطلة رسمية",
+        _ => status.ToString()
+    };
 
     private static byte[]? TryLoadLogoBytes(string? logoPath)
     {

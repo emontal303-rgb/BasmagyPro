@@ -180,6 +180,36 @@ public class BasmagyProTests
     }
 
     [Fact]
+    public void PayrollEngine_ShouldCalculateMinuteBasedLateSlabs()
+    {
+        var engine = new PayrollEngine();
+        var shift = new Shift { RequiredDailyHours = 8.0 }; // 480 mins/day
+        var emp = new Employee
+        {
+            Id = 4,
+            DeviceUserId = 4,
+            BaseSalary = 2400m
+        };
+        var policy = new PayrollPolicy
+        {
+            WorkingDaysPerPeriod = 30, // daily = 80, hourly = 10, minute = 10/60
+            CalculationMethod = SalaryCalculationMethod.FixedWithDeductions,
+            LateDeductionMode = DeductionMode.BySlabs,
+            LateSlabsJson = "[{\"MaxMinutes\":30,\"PenaltyMinutes\":60},{\"MaxMinutes\":60,\"PenaltyMinutes\":120}]"
+        };
+        var records = new[]
+        {
+            new DailyAttendance { EmployeeId = 4, Status = AttendanceStatus.Present, LateMinutes = 20 }, // 60 mins = 10m
+            new DailyAttendance { EmployeeId = 4, Status = AttendanceStatus.Present, LateMinutes = 45 }, // 120 mins = 20m
+            new DailyAttendance { EmployeeId = 4, Status = AttendanceStatus.Present, LateMinutes = 90 }  // exceeded = 80m (dailyRate)
+        };
+
+        var summary = engine.CalculatePayroll(emp, shift, policy, records);
+        Assert.Equal(110m, summary.TotalDeductions);
+        Assert.Equal(2290m, summary.NetSalary);
+    }
+
+    [Fact]
     public void AttendanceAndPayroll_ShouldHandleMultipleLeavesOnSameDay_AndUnpaidLeaveDeduction()
     {
         var attEngine = new AttendanceEngine();

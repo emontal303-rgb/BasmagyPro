@@ -3,8 +3,11 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Documents;
 using System.Windows.Input;
+using System.Windows.Media;
 using BasmagyPro.Application.Services;
 using BasmagyPro.Desktop.Services;
 using BasmagyPro.Desktop.Views;
@@ -42,8 +45,10 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
     private readonly IDbContextFactory<BasmagyDbContext> _dbFactory;
     private readonly AttendanceEngine _engine;
     private readonly ExcelReportService _excelService;
+    private readonly PdfReportService _pdfService;
     private readonly AuthService _auth;
     private readonly Action<string> _setStatus;
+    private readonly List<DailyAttendance> _selectedRecords = new();
     private bool _isDirty = true;
 
     public ObservableCollection<DailyAttendance> Records { get; } = new();
@@ -128,6 +133,8 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
     public ICommand EditSelectedCommand { get; }
     public ICommand DeleteRecordsInRangeCommand { get; }
     public ICommand ExportAttendanceExcelCommand { get; }
+    public ICommand ExportAttendancePdfCommand { get; }
+    public ICommand PrintAttendanceCommand { get; }
     public ICommand AddLeaveCommand { get; }
     public ICommand DeleteLeaveCommand { get; }
     public ICommand AddHolidayCommand { get; }
@@ -141,12 +148,14 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
         IDbContextFactory<BasmagyDbContext> dbFactory,
         AttendanceEngine engine,
         ExcelReportService excelService,
+        PdfReportService pdfService,
         AuthService auth,
         Action<string> setStatus)
     {
         _dbFactory = dbFactory;
         _engine = engine;
         _excelService = excelService;
+        _pdfService = pdfService;
         _auth = auth;
         _setStatus = setStatus;
 
@@ -163,6 +172,8 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
         EditSelectedCommand = new RelayCommand(_ => EditSelected(), _ => SelectedRecord != null);
         DeleteRecordsInRangeCommand = new RelayCommand(_ => DeleteRecordsInRange());
         ExportAttendanceExcelCommand = new RelayCommand(_ => ExportAttendanceExcel(), _ => Records.Count > 0);
+        ExportAttendancePdfCommand = new RelayCommand(_ => ExportAttendancePdf(), _ => Records.Count > 0);
+        PrintAttendanceCommand = new RelayCommand(_ => PrintAttendance(), _ => Records.Count > 0);
         AddLeaveCommand = new RelayCommand(_ => AddLeave());
         DeleteLeaveCommand = new RelayCommand(p => { if (p is LeaveDisplayItem item) DeleteLeave(item); });
         AddHolidayCommand = new RelayCommand(_ => AddHoliday());
@@ -195,11 +206,16 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
     {
         if (_isDirty)
             LoadData();
+        else
+            RefreshEmployeesList();
     }
 
-    public void LoadData()
+    private void RefreshEmployeesList()
     {
-        _isDirty = false;
+        int? prevFilterId = FilterEmployee?.Id;
+        int? prevLeaveId = LeaveEmployee?.Id;
+        int? prevAdjId = AdjustmentEmployee?.Id;
+
         using (var db = _dbFactory.CreateDbContext())
         {
             var empList = db.Employees.AsNoTracking().Where(e => e.IsActive).OrderBy(e => e.DeviceUserId).ToList();
@@ -208,10 +224,17 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
                 Employees.Add(emp);
         }
 
-        if (LeaveEmployee == null && Employees.Count > 0)
-            LeaveEmployee = Employees[0];
-        if (AdjustmentEmployee == null && Employees.Count > 0)
-            AdjustmentEmployee = Employees[0];
+        FilterEmployee = prevFilterId.HasValue ? Employees.FirstOrDefault(e => e.Id == prevFilterId.Value) : null;
+        LeaveEmployee = (prevLeaveId.HasValue ? Employees.FirstOrDefault(e => e.Id == prevLeaveId.Value) : null)
+            ?? Employees.FirstOrDefault();
+        AdjustmentEmployee = (prevAdjId.HasValue ? Employees.FirstOrDefault(e => e.Id == prevAdjId.Value) : null)
+            ?? Employees.FirstOrDefault();
+    }
+
+    public void LoadData()
+    {
+        _isDirty = false;
+        RefreshEmployeesList();
 
         LoadRecords();
         LoadLeaves();
@@ -740,8 +763,57 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
         _setStatus("تم حذف العطلة الرسمية.");
     }
 
+    public void SetSelectedRecords(IEnumerable<DailyAttendance> selected)
+    {
+        _selectedRecords.Clear();
+        _selectedRecords.AddRange(selected);
+    }
+
+    private List<DailyAttendance> GetTargetRecordsForExportOrPrint()
+    {
+        if (_selectedRecords.Count > 1)
+        {
+            return _selectedRecords
+                .OrderBy(r => r.WorkDate)
+                .ThenBy(r => r.Employee?.DeviceUserId ?? 0)
+                .ToList();
+        }
+        return Records.ToList();
+    }
+
+    private string BuildReportScopeTitle(IReadOnlyCollection<DailyAttendance> target)
+    {
+        string dateRange = $"من {FromDate:yyyy-MM-dd} إلى {ToDate:yyyy-MM-dd}";
+        if (_selectedRecords.Count > 1)
+        {
+            var empNames = target
+                .Select(r => r.Employee?.ArabicName)
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .Distinct()
+                .ToList();
+            return empNames.Count == 1
+                ? $"للموظف: {empNames[0]} ({dateRange})"
+                : $"تحديد من القائمة ({empNames.Count} موظفين) — {dateRange}";
+        }
+
+        if (FilterEmployee != null)
+            return $"للموظف: {FilterEmployee.ArabicName} ({dateRange})";
+
+        return $"جميع الموظفين — {dateRange}";
+    }
+
+    private (string CompanyName, string? LogoPath) GetCompanyInfo()
+    {
+        using var db = _dbFactory.CreateDbContext();
+        var settings = db.CompanySettings.AsNoTracking().FirstOrDefault();
+        return (settings?.CompanyName ?? "شركتي", settings?.LogoPath);
+    }
+
     private void ExportAttendanceExcel()
     {
+        var target = GetTargetRecordsForExportOrPrint();
+        if (target.Count == 0) return;
+
         var dlg = new SaveFileDialog
         {
             Title = "تصدير سجل الحضور والانصراف إلى Excel",
@@ -751,10 +823,153 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
         };
         if (dlg.ShowDialog() != true) return;
 
-        var title = $"من {FromDate:yyyy-MM-dd} إلى {ToDate:yyyy-MM-dd}";
-        _excelService.ExportAttendanceToExcel(Records, dlg.FileName, title);
+        var title = BuildReportScopeTitle(target);
+        _excelService.ExportAttendanceToExcel(target, dlg.FileName, title);
         _setStatus($"تم تصدير سجل الحضور إلى Excel بنجاح: {dlg.FileName}");
         if (File.Exists(dlg.FileName))
             Process.Start(new ProcessStartInfo(dlg.FileName) { UseShellExecute = true });
     }
+
+    private void ExportAttendancePdf()
+    {
+        var target = GetTargetRecordsForExportOrPrint();
+        if (target.Count == 0) return;
+
+        var dlg = new SaveFileDialog
+        {
+            Title = "تصدير سجل الحضور والانصراف إلى PDF",
+            InitialDirectory = AppPaths.ReportsFolder,
+            FileName = $"Attendance_{FromDate:yyyyMMdd}_{ToDate:yyyyMMdd}.pdf",
+            Filter = "PDF Document (*.pdf)|*.pdf"
+        };
+        if (dlg.ShowDialog() != true) return;
+
+        var (companyName, logoPath) = GetCompanyInfo();
+        var title = BuildReportScopeTitle(target);
+        _pdfService.ExportAttendanceToPdf(target, dlg.FileName, companyName, title, logoPath);
+        _setStatus($"تم تصدير سجل الحضور إلى PDF بنجاح: {dlg.FileName}");
+        if (File.Exists(dlg.FileName))
+            Process.Start(new ProcessStartInfo(dlg.FileName) { UseShellExecute = true });
+    }
+
+    private void PrintAttendance()
+    {
+        var target = GetTargetRecordsForExportOrPrint();
+        if (target.Count == 0) return;
+
+        var dlg = new PrintDialog();
+        if (dlg.ShowDialog() != true) return;
+
+        var (companyName, _) = GetCompanyInfo();
+        var scopeTitle = BuildReportScopeTitle(target);
+        var doc = BuildAttendancePrintDocument(target, companyName, scopeTitle);
+        doc.PageWidth = dlg.PrintableAreaWidth;
+        doc.PageHeight = dlg.PrintableAreaHeight;
+        doc.ColumnWidth = dlg.PrintableAreaWidth;
+        doc.PagePadding = new Thickness(28);
+
+        dlg.PrintDocument(((IDocumentPaginatorSource)doc).DocumentPaginator, "سجل الحضور والانصراف");
+        _setStatus($"تم إرسال {target.Count} سجل حضور للطباعة.");
+    }
+
+    private static FlowDocument BuildAttendancePrintDocument(
+        IReadOnlyCollection<DailyAttendance> rows,
+        string companyName,
+        string scopeTitle)
+    {
+        var doc = new FlowDocument
+        {
+            FlowDirection = FlowDirection.RightToLeft,
+            FontFamily = new FontFamily("Cairo, Segoe UI, Tahoma"),
+            FontSize = 10.5
+        };
+
+        var headerPara = new Paragraph
+        {
+            Margin = new Thickness(0, 0, 0, 10),
+            BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#CBD5E1")),
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Padding = new Thickness(0, 0, 0, 6)
+        };
+        headerPara.Inlines.Add(new Run(companyName + "\n")
+        {
+            FontSize = 15,
+            FontWeight = FontWeights.Bold,
+            Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1B365D"))
+        });
+        headerPara.Inlines.Add(new Run($"سجل الحضور والانصراف — {scopeTitle}")
+        {
+            FontSize = 11,
+            Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#334155"))
+        });
+        doc.Blocks.Add(headerPara);
+
+        var table = new Table { CellSpacing = 0, BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#CBD5E1")), BorderThickness = new Thickness(0.5) };
+        double[] colWidths = { 42, 130, 74, 46, 46, 54, 48, 52, 52, 74, 110 };
+        foreach (var w in colWidths)
+            table.Columns.Add(new TableColumn { Width = new GridLength(w) });
+
+        var headerBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1B365D"));
+        var borderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#E2E8F0"));
+        var altRowBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F8FAFC"));
+
+        var headerGroup = new TableRowGroup();
+        var headerRow = new TableRow { Background = headerBrush };
+        foreach (var h in new[] { "الكود", "اسم الموظف", "التاريخ", "الدخول", "الخروج", "العمل", "تأخير", "مبكر", "إضافي", "الحالة", "ملاحظة" })
+        {
+            headerRow.Cells.Add(new TableCell(new Paragraph(new Run(h))
+            {
+                Margin = new Thickness(4, 5, 4, 5),
+                FontWeight = FontWeights.Bold,
+                Foreground = Brushes.White
+            }));
+        }
+        headerGroup.Rows.Add(headerRow);
+        table.RowGroups.Add(headerGroup);
+
+        var bodyGroup = new TableRowGroup();
+        int idx = 0;
+        foreach (var r in rows)
+        {
+            var tr = new TableRow { Background = (idx++ % 2 == 1) ? altRowBrush : Brushes.White };
+            string[] cells =
+            {
+                (r.Employee?.DeviceUserId ?? 0).ToString(),
+                r.Employee?.ArabicName ?? "",
+                r.WorkDate.ToString("yyyy-MM-dd"),
+                r.CheckIn?.ToString("HH:mm") ?? "-",
+                r.CheckOut?.ToString("HH:mm") ?? "-",
+                $"{r.WorkedMinutes / 60:D2}:{r.WorkedMinutes % 60:D2}",
+                r.LateMinutes.ToString(),
+                r.EarlyLeaveMinutes.ToString(),
+                r.OvertimeMinutes.ToString(),
+                StatusToArabic(r.Status),
+                r.EditReason ?? ""
+            };
+            foreach (var val in cells)
+            {
+                tr.Cells.Add(new TableCell(new Paragraph(new Run(val)) { Margin = new Thickness(4, 4, 4, 4) })
+                {
+                    BorderBrush = borderBrush,
+                    BorderThickness = new Thickness(0, 0, 0, 0.5)
+                });
+            }
+            bodyGroup.Rows.Add(tr);
+        }
+        table.RowGroups.Add(bodyGroup);
+        doc.Blocks.Add(table);
+
+        return doc;
+    }
+
+    private static string StatusToArabic(AttendanceStatus status) => status switch
+    {
+        AttendanceStatus.Present => "حضور",
+        AttendanceStatus.Absent => "غياب",
+        AttendanceStatus.MissingPunch => "نقص بصمة",
+        AttendanceStatus.WeeklyOff => "إجازة أسبوعية",
+        AttendanceStatus.Leave => "إجازة",
+        AttendanceStatus.Holiday => "عطلة رسمية",
+        _ => status.ToString()
+    };
 }

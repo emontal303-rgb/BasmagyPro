@@ -91,9 +91,18 @@ public class PayrollEngine
                 foreach (var day in list.Where(d => d.LateMinutes > 0))
                 {
                     var matched = slabs.FirstOrDefault(s => day.LateMinutes <= s.MaxMinutes);
-                    deductions += matched != null
-                        ? dailyRate * (decimal)Math.Max(0.0, matched.PenaltyDays)
-                        : dailyRate;
+                    if (matched == null)
+                    {
+                        deductions += dailyRate;
+                    }
+                    else if (matched.PenaltyMinutes.HasValue)
+                    {
+                        deductions += Math.Max(0, matched.PenaltyMinutes.Value) * minuteRate;
+                    }
+                    else
+                    {
+                        deductions += dailyRate * (decimal)Math.Max(0.0, matched.PenaltyDays);
+                    }
                 }
             }
 

@@ -1,7 +1,9 @@
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using BasmagyPro.Desktop.Services;
 using BasmagyPro.Desktop.ViewModels;
+using BasmagyPro.Domain.Entities;
 
 namespace BasmagyPro.Desktop.Views;
 
@@ -46,4 +48,10 @@ public partial class AttendanceView : UserControl
     }
 
     private void OnRecordsUpdated() => DataGridHelper.ForceRefreshLayout(RecordsGrid);
+
+    private void RecordsGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (DataContext is AttendanceViewModel vm)
+            vm.SetSelectedRecords(RecordsGrid.SelectedItems.OfType<DailyAttendance>());
+    }
 }
