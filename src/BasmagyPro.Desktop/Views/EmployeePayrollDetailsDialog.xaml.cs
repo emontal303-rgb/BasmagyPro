@@ -149,13 +149,12 @@ public partial class EmployeePayrollDetailsDialog : Window
 
     private void PrintDetails_Click(object sender, RoutedEventArgs e)
     {
-        var doc = BuildPrintDocument();
-        PrintPreviewDialog.ShowPreview(doc, $"بيان راتب وحضور - {_summary.ArabicName}", defaultLandscape: false, owner: this);
+        PrintPreviewDialog.ShowPreview(BuildPrintDocument, $"بيان راتب وحضور - {_summary.ArabicName}", defaultLandscape: false, owner: this);
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
 
-    private FlowDocument BuildPrintDocument()
+    private FlowDocument BuildPrintDocument(double contentWidth)
     {
         var navyBrush = BrushFrom("#1B365D");
         var darkBrush = BrushFrom("#0F172A");
@@ -176,8 +175,9 @@ public partial class EmployeePayrollDetailsDialog : Window
 
         // 1. ترويسة الشركة والتقرير
         var headerTable = new Table { CellSpacing = 0, Margin = new Thickness(0, 0, 0, 10) };
-        headerTable.Columns.Add(new TableColumn { Width = new GridLength(1, GridUnitType.Star) });
-        headerTable.Columns.Add(new TableColumn { Width = new GridLength(90) });
+        double logoColWidth = 90;
+        headerTable.Columns.Add(new TableColumn { Width = new GridLength(Math.Max(200, contentWidth - logoColWidth)) });
+        headerTable.Columns.Add(new TableColumn { Width = new GridLength(logoColWidth) });
         var headerRg = new TableRowGroup();
         var headerRow = new TableRow();
 
@@ -223,10 +223,7 @@ public partial class EmployeePayrollDetailsDialog : Window
 
         // 3. جدول الملخص المالي وإحصائيات الحضور
         var summaryTable = new Table { CellSpacing = 0, BorderBrush = borderBrush, BorderThickness = new Thickness(0.8), Margin = new Thickness(0, 0, 0, 10) };
-        summaryTable.Columns.Add(new TableColumn { Width = new GridLength(1.6, GridUnitType.Star) });
-        summaryTable.Columns.Add(new TableColumn { Width = new GridLength(1.0, GridUnitType.Star) });
-        summaryTable.Columns.Add(new TableColumn { Width = new GridLength(1.6, GridUnitType.Star) });
-        summaryTable.Columns.Add(new TableColumn { Width = new GridLength(1.0, GridUnitType.Star) });
+        AddProportionalColumns(summaryTable, contentWidth, 1.65, 0.95, 1.65, 0.95);
 
         var sHeadGroup = new TableRowGroup();
         var sHeadRow = new TableRow { Background = navyBrush };
@@ -257,7 +254,7 @@ public partial class EmployeePayrollDetailsDialog : Window
 
         // 4. مربع صافي الراتب المستحق
         var netTable = new Table { CellSpacing = 0, Background = BrushFrom("#EFF6FF"), BorderBrush = BrushFrom("#3B82F6"), BorderThickness = new Thickness(1.2), Margin = new Thickness(0, 0, 0, 12) };
-        netTable.Columns.Add(new TableColumn { Width = new GridLength(1, GridUnitType.Star) });
+        netTable.Columns.Add(new TableColumn { Width = new GridLength(Math.Max(200, contentWidth - 180)) });
         netTable.Columns.Add(new TableColumn { Width = new GridLength(180) });
         var netRg = new TableRowGroup();
         var netRow = new TableRow();
@@ -271,9 +268,7 @@ public partial class EmployeePayrollDetailsDialog : Window
         doc.Blocks.Add(new Paragraph(new Run("تفاصيل الحضور والانصراف اليومية") { FontSize = 11.5, FontWeight = FontWeights.Bold, Foreground = navyBrush }) { Margin = new Thickness(0, 2, 0, 5) });
 
         var attTable = new Table { CellSpacing = 0, BorderBrush = borderBrush, BorderThickness = new Thickness(0.6), FontSize = 9 };
-        double[] colWeights = { 1.25, 0.9, 0.78, 0.78, 0.85, 0.78, 0.78, 0.78, 1.15, 1.85 };
-        foreach (var w in colWeights)
-            attTable.Columns.Add(new TableColumn { Width = new GridLength(w, GridUnitType.Star) });
+        AddProportionalColumns(attTable, contentWidth, 1.25, 0.88, 0.76, 0.76, 0.82, 0.74, 0.74, 0.74, 1.15, 1.75);
 
         var attHead = new TableRowGroup();
         var attHeadRow = new TableRow { Background = navyBrush };
@@ -315,10 +310,10 @@ public partial class EmployeePayrollDetailsDialog : Window
         {
             doc.Blocks.Add(new Paragraph(new Run("المكافآت والسلف والجزاءات") { FontSize = 11, FontWeight = FontWeights.Bold, Foreground = navyBrush }) { Margin = new Thickness(0, 10, 0, 4) });
             var adjTable = new Table { CellSpacing = 0, BorderBrush = borderBrush, BorderThickness = new Thickness(0.6), FontSize = 9 };
-            adjTable.Columns.Add(new TableColumn { Width = new GridLength(80) });
-            adjTable.Columns.Add(new TableColumn { Width = new GridLength(80) });
-            adjTable.Columns.Add(new TableColumn { Width = new GridLength(80) });
-            adjTable.Columns.Add(new TableColumn { Width = new GridLength(1, GridUnitType.Star) });
+            adjTable.Columns.Add(new TableColumn { Width = new GridLength(85) });
+            adjTable.Columns.Add(new TableColumn { Width = new GridLength(85) });
+            adjTable.Columns.Add(new TableColumn { Width = new GridLength(85) });
+            adjTable.Columns.Add(new TableColumn { Width = new GridLength(Math.Max(150, contentWidth - 255)) });
 
             var adjHead = new TableRowGroup();
             var adjHr = new TableRow { Background = navyBrush };
@@ -345,10 +340,10 @@ public partial class EmployeePayrollDetailsDialog : Window
         {
             doc.Blocks.Add(new Paragraph(new Run("الإجازات والأذونات") { FontSize = 11, FontWeight = FontWeights.Bold, Foreground = navyBrush }) { Margin = new Thickness(0, 10, 0, 4) });
             var lvTable = new Table { CellSpacing = 0, BorderBrush = borderBrush, BorderThickness = new Thickness(0.6), FontSize = 9 };
-            lvTable.Columns.Add(new TableColumn { Width = new GridLength(80) });
-            lvTable.Columns.Add(new TableColumn { Width = new GridLength(100) });
-            lvTable.Columns.Add(new TableColumn { Width = new GridLength(80) });
-            lvTable.Columns.Add(new TableColumn { Width = new GridLength(1, GridUnitType.Star) });
+            lvTable.Columns.Add(new TableColumn { Width = new GridLength(85) });
+            lvTable.Columns.Add(new TableColumn { Width = new GridLength(105) });
+            lvTable.Columns.Add(new TableColumn { Width = new GridLength(85) });
+            lvTable.Columns.Add(new TableColumn { Width = new GridLength(Math.Max(150, contentWidth - 275)) });
 
             var lvHead = new TableRowGroup();
             var lvHr = new TableRow { Background = navyBrush };
@@ -373,8 +368,8 @@ public partial class EmployeePayrollDetailsDialog : Window
 
         // 7. تذييل التوقيعات
         var signTable = new Table { CellSpacing = 0, Margin = new Thickness(0, 18, 0, 0) };
-        signTable.Columns.Add(new TableColumn { Width = new GridLength(1, GridUnitType.Star) });
-        signTable.Columns.Add(new TableColumn { Width = new GridLength(1, GridUnitType.Star) });
+        signTable.Columns.Add(new TableColumn { Width = new GridLength(contentWidth / 2.0) });
+        signTable.Columns.Add(new TableColumn { Width = new GridLength(contentWidth / 2.0) });
         var signRg = new TableRowGroup();
         var signRow = new TableRow();
         signRow.Cells.Add(new TableCell(new Paragraph(new Run("توقيع الموظف بالاستلام: ....................................") { FontSize = 10, Foreground = darkBrush })));
@@ -384,6 +379,13 @@ public partial class EmployeePayrollDetailsDialog : Window
         doc.Blocks.Add(signTable);
 
         return doc;
+    }
+
+    private static void AddProportionalColumns(Table table, double totalWidth, params double[] weights)
+    {
+        double sum = weights.Sum();
+        foreach (var w in weights)
+            table.Columns.Add(new TableColumn { Width = new GridLength(totalWidth * (w / sum)) });
     }
 
     private static TableCell MakeCell(string text, bool bold, Brush foreground, Brush border)

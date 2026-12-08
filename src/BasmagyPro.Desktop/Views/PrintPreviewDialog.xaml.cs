@@ -10,16 +10,18 @@ public partial class PrintPreviewDialog : Window
 {
     private const double A4ShortDip = 793.7;
     private const double A4LongDip = 1122.5;
+    private const double PageMargin = 30.0;
 
-    private readonly FlowDocument _document;
+    private readonly Func<double, FlowDocument> _documentBuilder;
     private readonly string _jobTitle;
+    private FlowDocument _document = null!;
     private bool _isInitializing = true;
 
-    public PrintPreviewDialog(FlowDocument document, string jobTitle, bool defaultLandscape = false)
+    public PrintPreviewDialog(Func<double, FlowDocument> documentBuilder, string jobTitle, bool defaultLandscape = false)
     {
         InitializeComponent();
 
-        _document = document;
+        _documentBuilder = documentBuilder;
         _jobTitle = jobTitle;
         Title = $"معاينة قبل الطباعة — {jobTitle}";
 
@@ -27,13 +29,12 @@ public partial class PrintPreviewDialog : Window
         ApplyOrientation(defaultLandscape);
         LoadPrinters();
 
-        PreviewViewer.Document = _document;
         _isInitializing = false;
     }
 
-    public static void ShowPreview(FlowDocument document, string jobTitle, bool defaultLandscape = false, Window? owner = null)
+    public static void ShowPreview(Func<double, FlowDocument> documentBuilder, string jobTitle, bool defaultLandscape = false, Window? owner = null)
     {
-        var dlg = new PrintPreviewDialog(document, jobTitle, defaultLandscape)
+        var dlg = new PrintPreviewDialog(documentBuilder, jobTitle, defaultLandscape)
         {
             Owner = owner ?? System.Windows.Application.Current?.MainWindow
         };
@@ -79,11 +80,15 @@ public partial class PrintPreviewDialog : Window
     {
         double w = landscape ? A4LongDip : A4ShortDip;
         double h = landscape ? A4ShortDip : A4LongDip;
+        double contentWidth = w - (PageMargin * 2);
 
+        _document = _documentBuilder(contentWidth);
         _document.PageWidth = w;
         _document.PageHeight = h;
-        _document.PagePadding = new Thickness(30);
-        _document.ColumnWidth = w - 60;
+        _document.PagePadding = new Thickness(PageMargin);
+        _document.ColumnWidth = contentWidth;
+
+        PreviewViewer.Document = _document;
     }
 
     private void PrintDirect_Click(object sender, RoutedEventArgs e)
@@ -103,12 +108,17 @@ public partial class PrintPreviewDialog : Window
             };
             dlg.PrintTicket.PageOrientation = landscape ? PageOrientation.Landscape : PageOrientation.Portrait;
 
-            _document.PageWidth = dlg.PrintableAreaWidth;
-            _document.PageHeight = dlg.PrintableAreaHeight;
-            _document.ColumnWidth = dlg.PrintableAreaWidth - 60;
-            _document.PagePadding = new Thickness(30);
+            double w = dlg.PrintableAreaWidth;
+            double h = dlg.PrintableAreaHeight;
+            double contentWidth = Math.Max(200, w - (PageMargin * 2));
 
-            dlg.PrintDocument(((IDocumentPaginatorSource)_document).DocumentPaginator, _jobTitle);
+            var docToPrint = _documentBuilder(contentWidth);
+            docToPrint.PageWidth = w;
+            docToPrint.PageHeight = h;
+            docToPrint.ColumnWidth = contentWidth;
+            docToPrint.PagePadding = new Thickness(PageMargin);
+
+            dlg.PrintDocument(((IDocumentPaginatorSource)docToPrint).DocumentPaginator, _jobTitle);
             AppDialog.ShowInfo($"تم إرسال \"{_jobTitle}\" إلى الطابعة ({queue.Name}) بنجاح.", "تمت الطباعة");
             Close();
         }
@@ -130,12 +140,17 @@ public partial class PrintPreviewDialog : Window
 
         if (dlg.ShowDialog() != true) return;
 
-        _document.PageWidth = dlg.PrintableAreaWidth;
-        _document.PageHeight = dlg.PrintableAreaHeight;
-        _document.ColumnWidth = dlg.PrintableAreaWidth - 60;
-        _document.PagePadding = new Thickness(30);
+        double w = dlg.PrintableAreaWidth;
+        double h = dlg.PrintableAreaHeight;
+        double contentWidth = Math.Max(200, w - (PageMargin * 2));
 
-        dlg.PrintDocument(((IDocumentPaginatorSource)_document).DocumentPaginator, _jobTitle);
+        var docToPrint = _documentBuilder(contentWidth);
+        docToPrint.PageWidth = w;
+        docToPrint.PageHeight = h;
+        docToPrint.ColumnWidth = contentWidth;
+        docToPrint.PagePadding = new Thickness(PageMargin);
+
+        dlg.PrintDocument(((IDocumentPaginatorSource)docToPrint).DocumentPaginator, _jobTitle);
         Close();
     }
 

@@ -405,12 +405,14 @@ public class PayrollViewModel : ViewModelBase, IDisposable
         var settings = db.CompanySettings.AsNoTracking().FirstOrDefault();
         var companyName = settings?.CompanyName ?? "شركتي";
 
-        var doc = BuildPayrollPrintDocument(companyName);
-        PrintPreviewDialog.ShowPreview(doc, $"كشف الرواتب - {PeriodTitle}", defaultLandscape: true);
+        PrintPreviewDialog.ShowPreview(
+            contentWidth => BuildPayrollPrintDocument(companyName, contentWidth),
+            $"كشف الرواتب - {PeriodTitle}",
+            defaultLandscape: true);
         _setStatus($"تم فتح معاينة طباعة كشف الرواتب ({PayrollRows.Count} موظف).");
     }
 
-    private FlowDocument BuildPayrollPrintDocument(string companyName)
+    private FlowDocument BuildPayrollPrintDocument(string companyName, double contentWidth)
     {
         var navyBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1B365D"));
         var darkBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#0F172A"));
@@ -438,8 +440,9 @@ public class PayrollViewModel : ViewModelBase, IDisposable
 
         var table = new Table { CellSpacing = 0, BorderBrush = borderBrush, BorderThickness = new Thickness(0.6) };
         double[] colWeights = { 0.6, 1.6, 0.95, 0.9, 0.65, 0.65, 0.7, 0.85, 0.85, 0.8, 0.8, 0.9, 1.0 };
+        double weightSum = colWeights.Sum();
         foreach (var w in colWeights)
-            table.Columns.Add(new TableColumn { Width = new GridLength(w, GridUnitType.Star) });
+            table.Columns.Add(new TableColumn { Width = new GridLength(contentWidth * (w / weightSum)) });
 
         var headRg = new TableRowGroup();
         var headRow = new TableRow { Background = navyBrush };

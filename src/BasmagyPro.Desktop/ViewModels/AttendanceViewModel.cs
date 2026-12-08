@@ -859,15 +859,18 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
 
         var (companyName, _) = GetCompanyInfo();
         var scopeTitle = BuildReportScopeTitle(target);
-        var doc = BuildAttendancePrintDocument(target, companyName, scopeTitle);
-        PrintPreviewDialog.ShowPreview(doc, "سجل الحضور والانصراف", defaultLandscape: true);
+        PrintPreviewDialog.ShowPreview(
+            contentWidth => BuildAttendancePrintDocument(target, companyName, scopeTitle, contentWidth),
+            "سجل الحضور والانصراف",
+            defaultLandscape: true);
         _setStatus($"تم فتح معاينة طباعة سجل الحضور ({target.Count} سجل).");
     }
 
     private static FlowDocument BuildAttendancePrintDocument(
         IReadOnlyCollection<DailyAttendance> rows,
         string companyName,
-        string scopeTitle)
+        string scopeTitle,
+        double contentWidth)
     {
         var doc = new FlowDocument
         {
@@ -898,8 +901,9 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
 
         var table = new Table { CellSpacing = 0, BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#CBD5E1")), BorderThickness = new Thickness(0.5) };
         double[] colWeights = { 0.65, 1.85, 1.05, 0.72, 0.72, 0.8, 0.72, 0.75, 0.75, 1.05, 1.5 };
+        double weightSum = colWeights.Sum();
         foreach (var w in colWeights)
-            table.Columns.Add(new TableColumn { Width = new GridLength(w, GridUnitType.Star) });
+            table.Columns.Add(new TableColumn { Width = new GridLength(contentWidth * (w / weightSum)) });
 
         var headerBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1B365D"));
         var borderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#E2E8F0"));

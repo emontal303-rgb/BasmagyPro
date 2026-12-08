@@ -18,26 +18,49 @@ public class SqliteBackupService
         return CreateBackupToFile(destPath);
     }
 
-    public string CreateBackupToFile(string destFilePath)
+    public string CreateBackupToFile(string destFilePath, string? sourceDbPath = null)
     {
         if (string.IsNullOrWhiteSpace(destFilePath))
             throw new ArgumentException("مسار ملف النسخة الاحتياطية غير صالح.", nameof(destFilePath));
+
+        var sourcePath = string.IsNullOrWhiteSpace(sourceDbPath) ? AppPaths.DatabasePath : sourceDbPath;
 
         var folder = Path.GetDirectoryName(destFilePath);
         if (!string.IsNullOrWhiteSpace(folder))
             Directory.CreateDirectory(folder);
 
-        using (var source = new SqliteConnection($"Data Source={AppPaths.DatabasePath}"))
+        // حذف أي ملف هدف قديم أو ملفات جانبية لضمان نسخة مستقلة كاملة في ملف واحد
+        SqliteConnection.ClearAllPools();
+        DeleteIfExists(destFilePath);
+        DeleteIfExists(destFilePath + "-wal");
+        DeleteIfExists(destFilePath + "-shm");
+
+        using (var source = new SqliteConnection($"Data Source={sourcePath}"))
         using (var destination = new SqliteConnection($"Data Source={destFilePath}"))
         {
             source.Open();
+            using (var cmd = source.CreateCommand())
+            {
+                cmd.CommandText = "PRAGMA wal_checkpoint(TRUNCATE);";
+                cmd.ExecuteNonQuery();
+            }
+
             destination.Open();
             source.BackupDatabase(destination);
             SqliteConnection.ClearPool(destination);
             SqliteConnection.ClearPool(source);
         }
 
+        DeleteIfExists(destFilePath + "-wal");
+        DeleteIfExists(destFilePath + "-shm");
+
         return destFilePath;
+    }
+
+    private static void DeleteIfExists(string path)
+    {
+        if (File.Exists(path))
+            File.Delete(path);
     }
 
     public void RestoreBackup(string backupFilePath)
