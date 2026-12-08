@@ -48,7 +48,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path Release_vp | Out-Null
           try {
-            vpk download github --repoUrl "https://github.com/emontal303-rgb/BasmagyPro" --outputDir Release_vp
+            vpk download github --repoUrl "https://github.com/emontal303-rgb/BasmagyPro" --token "${{ secrets.GITHUB_TOKEN }}" --outputDir Release_vp
           } catch {
             Write-Host "No previous Velopack release found; creating full package."
           }

@@ -3,6 +3,7 @@ using System.Management;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using BasmagyPro.Infrastructure.Persistence;
 using Microsoft.Win32;
 
 namespace BasmagyPro.Desktop.Services;
@@ -51,10 +52,7 @@ public class LicenseService
     private const string RegistryMirrorSubKey = @"SOFTWARE\BasmagyPro";
     private const string RegistryMirrorValueName = "AppState";
 
-    private static string LicenseFilePath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "BasmagyPro",
-        "license.dat");
+    private static string LicenseFilePath => Path.Combine(AppPaths.RootFolder, "license.dat");
 
     private static string? _cachedHardwareId;
 

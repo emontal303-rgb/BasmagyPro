@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Media;
 using BasmagyPro.Desktop.Services;
+using BasmagyPro.Infrastructure.Persistence;
 
 namespace BasmagyPro.Desktop.Views;
 
@@ -13,10 +14,7 @@ public partial class LoginWindow : Window
     private readonly AuthService _auth;
     private bool _isPasswordVisible;
 
-    private static string SavedLoginPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "BasmagyPro",
-        "login_prefs.dat");
+    private static string SavedLoginPath => Path.Combine(AppPaths.RootFolder, "login_prefs.dat");
 
     private class SavedCreds
     {

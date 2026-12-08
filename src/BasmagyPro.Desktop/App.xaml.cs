@@ -13,6 +13,7 @@ using BasmagyPro.Infrastructure.Export;
 using BasmagyPro.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Velopack;
 
 namespace BasmagyPro.Desktop;
 
@@ -22,6 +23,7 @@ public partial class App : System.Windows.Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        VelopackApp.Build().Run();
         base.OnStartup(e);
         DispatcherUnhandledException += (_, args) =>
         {
