@@ -1,7 +1,10 @@
+using System.IO;
+using System.IO.Packaging;
 using System.Printing;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Xps.Packaging;
 using BasmagyPro.Desktop.Services;
 
 namespace BasmagyPro.Desktop.Views;
@@ -10,13 +13,17 @@ public partial class PrintPreviewDialog : Window
 {
     private const double A4ShortDip = 793.7;
     private const double A4LongDip = 1122.5;
-    private const double PageMargin = 34.0;
 
     private readonly Func<double, FlowDocument> _documentBuilder;
     private readonly string _jobTitle;
-    private FlowDocument _document = null!;
     private double _fontScale = 1.0;
     private bool _isInitializing = true;
+
+    private MemoryStream? _xpsStream;
+    private Package? _xpsPackage;
+    private XpsDocument? _xpsDocument;
+    private Uri? _xpsUri;
+    private FixedDocumentSequence? _fixedDocument;
 
     public PrintPreviewDialog(Func<double, FlowDocument> documentBuilder, string jobTitle, bool defaultLandscape = false)
     {
@@ -26,9 +33,9 @@ public partial class PrintPreviewDialog : Window
         _jobTitle = jobTitle;
         Title = $"معاينة قبل الطباعة — {jobTitle}";
 
-        OrientationCombo.SelectedIndex = defaultLandscape ? 1 : 0;
-        ApplyOrientation(defaultLandscape);
         LoadPrinters();
+        OrientationCombo.SelectedIndex = defaultLandscape ? 1 : 0;
+        RebuildPreview(defaultLandscape);
 
         _isInitializing = false;
     }
@@ -40,6 +47,12 @@ public partial class PrintPreviewDialog : Window
             Owner = owner ?? System.Windows.Application.Current?.MainWindow
         };
         dlg.ShowDialog();
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        ReleaseCurrentXps();
+        base.OnClosed(e);
     }
 
     private void LoadPrinters()
@@ -70,39 +83,152 @@ public partial class PrintPreviewDialog : Window
         }
     }
 
+    private void PrintersCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing) return;
+        RebuildPreview(OrientationCombo.SelectedIndex == 1);
+    }
+
     private void OrientationCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_isInitializing) return;
-        bool landscape = OrientationCombo.SelectedIndex == 1;
-        ApplyOrientation(landscape);
+        RebuildPreview(OrientationCombo.SelectedIndex == 1);
     }
 
-    private void ApplyOrientation(bool landscape)
+    private (double PageWidth, double PageHeight, Thickness Padding) ResolvePageLayout(bool landscape, PrintQueue? queue)
     {
-        double w = landscape ? A4LongDip : A4ShortDip;
-        double h = landscape ? A4ShortDip : A4LongDip;
-        double contentWidth = w - (PageMargin * 2);
+        double pageWidth = landscape ? A4LongDip : A4ShortDip;
+        double pageHeight = landscape ? A4ShortDip : A4LongDip;
+        double marginX = PrintDocumentHelper.DefaultMarginX;
+        double marginY = PrintDocumentHelper.DefaultMarginY;
 
-        _document = _documentBuilder(contentWidth);
-        _document.PageWidth = w;
-        _document.PageHeight = h;
-        _document.PagePadding = new Thickness(PageMargin);
-        _document.ColumnWidth = contentWidth;
-        ApplyFontScale(_document, _fontScale);
+        if (queue != null)
+        {
+            try
+            {
+                var ticket = BuildPrintTicket(queue, landscape);
+                var caps = queue.GetPrintCapabilities(ticket);
+                if (caps?.OrientedPageMediaWidth is > 200 && caps.OrientedPageMediaHeight is > 200)
+                {
+                    pageWidth = caps.OrientedPageMediaWidth.Value;
+                    pageHeight = caps.OrientedPageMediaHeight.Value;
+                }
 
-        PreviewViewer.Document = _document;
+                if (caps?.PageImageableArea is { } area)
+                {
+                    double rightHardware = Math.Max(0, pageWidth - (area.OriginWidth + area.ExtentWidth));
+                    double bottomHardware = Math.Max(0, pageHeight - (area.OriginHeight + area.ExtentHeight));
+                    double safeLeft = Math.Max(marginX, area.OriginWidth + 4);
+                    double safeRight = Math.Max(marginX, rightHardware + 4);
+                    double safeTop = Math.Max(marginY, area.OriginHeight + 4);
+                    double safeBottom = Math.Max(marginY, bottomHardware + 4);
+
+                    // ضمان توازن الهامشين الأيمن والأيسر مع الحفاظ على هامش جانبي صغير وواضح
+                    double balancedX = Math.Min(42, Math.Max(safeLeft, safeRight));
+                    double balancedY = Math.Min(42, Math.Max(safeTop, safeBottom));
+                    return (pageWidth, pageHeight, new Thickness(balancedX, balancedY, balancedX, balancedY));
+                }
+            }
+            catch { }
+        }
+
+        return (pageWidth, pageHeight, new Thickness(marginX, marginY, marginX, marginY));
+    }
+
+    private static PrintTicket BuildPrintTicket(PrintQueue queue, bool landscape)
+    {
+        var baseTicket = queue.UserPrintTicket ?? queue.DefaultPrintTicket ?? new PrintTicket();
+        var delta = new PrintTicket
+        {
+            PageMediaSize = new PageMediaSize(PageMediaSizeName.ISOA4),
+            PageOrientation = landscape ? PageOrientation.Landscape : PageOrientation.Portrait,
+            OutputColor = OutputColor.Monochrome
+        };
+
+        try
+        {
+            var merged = queue.MergeAndValidatePrintTicket(baseTicket, delta);
+            return merged.ValidatedPrintTicket ?? delta;
+        }
+        catch
+        {
+            return delta;
+        }
+    }
+
+    private void RebuildPreview(bool landscape)
+    {
+        var queue = PrintersCombo.SelectedItem as PrintQueue;
+        var (pageWidth, pageHeight, padding) = ResolvePageLayout(landscape, queue);
+        double contentWidth = Math.Max(220, pageWidth - padding.Left - padding.Right);
+
+        var flowDoc = _documentBuilder(contentWidth);
+        flowDoc.PageWidth = pageWidth;
+        flowDoc.PageHeight = pageHeight;
+        flowDoc.PagePadding = padding;
+        flowDoc.ColumnWidth = double.PositiveInfinity;
+        flowDoc.ColumnGap = 0;
+        flowDoc.IsOptimalParagraphEnabled = false;
+        flowDoc.IsHyphenationEnabled = false;
+        ApplyFontScale(flowDoc, _fontScale);
+
+        // تحويل المستند إلى XPS ثابت داخل الذاكرة بحيث تكون المعاينة مطابقة 100% للورقة المطبوعة
+        ReleaseCurrentXps();
+
+        _xpsStream = new MemoryStream();
+        _xpsPackage = Package.Open(_xpsStream, FileMode.Create, FileAccess.ReadWrite);
+        _xpsUri = new Uri($"memorystream://basmagy_print_{Guid.NewGuid():N}.xps");
+        PackageStore.AddPackage(_xpsUri, _xpsPackage);
+
+        _xpsDocument = new XpsDocument(_xpsPackage, CompressionOption.Fast, _xpsUri.AbsoluteUri);
+        var writer = XpsDocument.CreateXpsDocumentWriter(_xpsDocument);
+        writer.Write(((IDocumentPaginatorSource)flowDoc).DocumentPaginator);
+
+        _fixedDocument = _xpsDocument.GetFixedDocumentSequence();
+        PreviewViewer.Document = _fixedDocument;
+
+        int pageCount = _fixedDocument?.DocumentPaginator?.PageCount ?? 1;
+        string orientLabel = landscape ? "أفقي A4" : "عمودي A4";
+        PreviewInfoText.Text = $"معاينة مطابقة تماماً للطباعة — {orientLabel} — عدد الصفحات: {pageCount} — أبيض وأسود عالي التباين";
+
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            PreviewViewer.FitToWidth();
+            UpdateZoomText();
+        }), System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    private void ReleaseCurrentXps()
+    {
+        PreviewViewer.Document = null;
+        _fixedDocument = null;
+
+        try { _xpsDocument?.Close(); } catch { }
+        _xpsDocument = null;
+
+        if (_xpsUri != null)
+        {
+            try { PackageStore.RemovePackage(_xpsUri); } catch { }
+            _xpsUri = null;
+        }
+
+        try { _xpsPackage?.Close(); } catch { }
+        _xpsPackage = null;
+
+        try { _xpsStream?.Dispose(); } catch { }
+        _xpsStream = null;
     }
 
     private void IncreaseFont_Click(object sender, RoutedEventArgs e)
     {
-        if (_fontScale >= 1.6) return;
+        if (_fontScale >= 1.5) return;
         _fontScale = Math.Round(_fontScale + 0.1, 2);
         UpdateFontScaleUiAndPreview();
     }
 
     private void DecreaseFont_Click(object sender, RoutedEventArgs e)
     {
-        if (_fontScale <= 0.7) return;
+        if (_fontScale <= 0.8) return;
         _fontScale = Math.Round(_fontScale - 0.1, 2);
         UpdateFontScaleUiAndPreview();
     }
@@ -110,7 +236,36 @@ public partial class PrintPreviewDialog : Window
     private void UpdateFontScaleUiAndPreview()
     {
         FontScaleText.Text = $"{Math.Round(_fontScale * 100):0}%";
-        ApplyOrientation(OrientationCombo.SelectedIndex == 1);
+        RebuildPreview(OrientationCombo.SelectedIndex == 1);
+    }
+
+    private void FitWidth_Click(object sender, RoutedEventArgs e)
+    {
+        PreviewViewer.FitToWidth();
+        UpdateZoomText();
+    }
+
+    private void FitWholePage_Click(object sender, RoutedEventArgs e)
+    {
+        PreviewViewer.FitToMaxPagesAcross(1);
+        UpdateZoomText();
+    }
+
+    private void ZoomIn_Click(object sender, RoutedEventArgs e)
+    {
+        PreviewViewer.IncreaseZoom();
+        UpdateZoomText();
+    }
+
+    private void ZoomOut_Click(object sender, RoutedEventArgs e)
+    {
+        PreviewViewer.DecreaseZoom();
+        UpdateZoomText();
+    }
+
+    private void UpdateZoomText()
+    {
+        ZoomText.Text = $"{Math.Round(PreviewViewer.Zoom):0}%";
     }
 
     private static void ApplyFontScale(FlowDocument doc, double scale)
@@ -177,24 +332,17 @@ public partial class PrintPreviewDialog : Window
         try
         {
             bool landscape = OrientationCombo.SelectedIndex == 1;
+            if (_fixedDocument == null)
+                RebuildPreview(landscape);
+
             var dlg = new PrintDialog
             {
-                PrintQueue = queue
+                PrintQueue = queue,
+                PrintTicket = BuildPrintTicket(queue, landscape)
             };
-            dlg.PrintTicket.PageOrientation = landscape ? PageOrientation.Landscape : PageOrientation.Portrait;
 
-            double w = dlg.PrintableAreaWidth;
-            double h = dlg.PrintableAreaHeight;
-            double contentWidth = Math.Max(200, w - (PageMargin * 2));
-
-            var docToPrint = _documentBuilder(contentWidth);
-            docToPrint.PageWidth = w;
-            docToPrint.PageHeight = h;
-            docToPrint.ColumnWidth = contentWidth;
-            docToPrint.PagePadding = new Thickness(PageMargin);
-            ApplyFontScale(docToPrint, _fontScale);
-
-            dlg.PrintDocument(((IDocumentPaginatorSource)docToPrint).DocumentPaginator, _jobTitle);
+            // إرسال نفس المستند الثابت المعروض في المعاينة مباشرةً للطابعة بدون أي إعادة بناء أو اختلاف
+            dlg.PrintDocument(_fixedDocument!.DocumentPaginator, _jobTitle);
             AppDialog.ShowInfo($"تم إرسال \"{_jobTitle}\" إلى الطابعة ({queue.Name}) بنجاح.", "تمت الطباعة");
             Close();
         }
@@ -210,24 +358,27 @@ public partial class PrintPreviewDialog : Window
         bool landscape = OrientationCombo.SelectedIndex == 1;
         try
         {
-            dlg.PrintTicket.PageOrientation = landscape ? PageOrientation.Landscape : PageOrientation.Portrait;
+            if (PrintersCombo.SelectedItem is PrintQueue selectedQueue)
+            {
+                dlg.PrintQueue = selectedQueue;
+                dlg.PrintTicket = BuildPrintTicket(selectedQueue, landscape);
+            }
+            else
+            {
+                dlg.PrintTicket.PageMediaSize = new PageMediaSize(PageMediaSizeName.ISOA4);
+                dlg.PrintTicket.PageOrientation = landscape ? PageOrientation.Landscape : PageOrientation.Portrait;
+                dlg.PrintTicket.OutputColor = OutputColor.Monochrome;
+            }
         }
         catch { }
 
         if (dlg.ShowDialog() != true) return;
 
-        double w = dlg.PrintableAreaWidth;
-        double h = dlg.PrintableAreaHeight;
-        double contentWidth = Math.Max(200, w - (PageMargin * 2));
+        bool chosenLandscape = dlg.PrintTicket?.PageOrientation == PageOrientation.Landscape;
+        if (chosenLandscape != landscape || _fixedDocument == null)
+            RebuildPreview(chosenLandscape);
 
-        var docToPrint = _documentBuilder(contentWidth);
-        docToPrint.PageWidth = w;
-        docToPrint.PageHeight = h;
-        docToPrint.ColumnWidth = contentWidth;
-        docToPrint.PagePadding = new Thickness(PageMargin);
-        ApplyFontScale(docToPrint, _fontScale);
-
-        dlg.PrintDocument(((IDocumentPaginatorSource)docToPrint).DocumentPaginator, _jobTitle);
+        dlg.PrintDocument(_fixedDocument!.DocumentPaginator, _jobTitle);
         Close();
     }
 

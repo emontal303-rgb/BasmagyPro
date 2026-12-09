@@ -1099,58 +1099,58 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
         string scopeTitle,
         double contentWidth)
     {
-        var doc = new FlowDocument
-        {
-            FlowDirection = FlowDirection.RightToLeft,
-            FontFamily = new FontFamily("Cairo, Segoe UI, Tahoma"),
-            FontSize = 11.5
-        };
+        var blackBrush = PrintDocumentHelper.BlackBrush;
+        var whiteBrush = PrintDocumentHelper.WhiteBrush;
+        var altRowBrush = PrintDocumentHelper.AltRowBrush;
+
+        var doc = PrintDocumentHelper.CreateBaseDocument(13.5);
 
         var headerPara = new Paragraph
         {
             Margin = new Thickness(0, 0, 0, 10),
-            BorderBrush = Brushes.Black,
-            BorderThickness = new Thickness(0, 0, 0, 1.5),
+            BorderBrush = blackBrush,
+            BorderThickness = new Thickness(0, 0, 0, 2),
             Padding = new Thickness(0, 0, 0, 6)
         };
         headerPara.Inlines.Add(new Run(companyName + "\n")
         {
-            FontSize = 15,
+            FontSize = 20,
             FontWeight = FontWeights.Bold,
-            Foreground = Brushes.Black
+            Foreground = blackBrush
         });
-        headerPara.Inlines.Add(new Run($"سجل الحضور والانصراف — {scopeTitle}")
+        headerPara.Inlines.Add(new Run($"سجل الحضور والانصراف — {scopeTitle}   —   تاريخ الطباعة: {DateTime.Now:yyyy-MM-dd HH:mm}")
         {
-            FontSize = 11,
+            FontSize = 13.5,
             FontWeight = FontWeights.SemiBold,
-            Foreground = Brushes.Black
+            Foreground = blackBrush
         });
         doc.Blocks.Add(headerPara);
 
-        var table = new Table { CellSpacing = 0, BorderBrush = Brushes.Black, BorderThickness = new Thickness(1), FontSize = 11 };
-        double[] colWeights = { 0.58, 1.85, 1.05, 0.68, 0.68, 0.74, 0.66, 0.66, 0.66, 1.20, 1.55 };
-        double weightSum = colWeights.Sum();
-        foreach (var w in colWeights)
-            table.Columns.Add(new TableColumn { Width = new GridLength(contentWidth * (w / weightSum)) });
+        // إخفاء عمود الملاحظة تلقائياً إذا كانت جميع السجلات بدون ملاحظات لتكبير مساحة الأعمدة ووضوح الخط
+        bool hasNotes = rows.Any(r => !string.IsNullOrWhiteSpace(r.EditReason));
+        var cols = new List<(string Header, double Weight, TextAlignment Align, Func<DailyAttendance, (string Text, bool Bold)> Selector)>
+        {
+            ("الكود", 0.58, TextAlignment.Center, r => ((r.Employee?.DeviceUserId ?? 0).ToString(), false)),
+            ("اسم الموظف", 1.85, TextAlignment.Right, r => (r.Employee?.ArabicName ?? "", true)),
+            ("التاريخ", 1.15, TextAlignment.Center, r => (r.WorkDate.ToString("yyyy-MM-dd"), false)),
+            ("الدخول", 0.72, TextAlignment.Center, r => (r.CheckIn?.ToString("HH:mm") ?? "-", false)),
+            ("الخروج", 0.72, TextAlignment.Center, r => (r.CheckOut?.ToString("HH:mm") ?? "-", false)),
+            ("العمل", 0.78, TextAlignment.Center, r => ($"{r.WorkedMinutes / 60:D2}:{r.WorkedMinutes % 60:D2}", false)),
+            ("التأخير", 0.70, TextAlignment.Center, r => (r.LateMinutes.ToString(), r.LateMinutes > 0)),
+            ("مبكر", 0.68, TextAlignment.Center, r => (r.EarlyLeaveMinutes.ToString(), r.EarlyLeaveMinutes > 0)),
+            ("الإضافي", 0.72, TextAlignment.Center, r => (r.OvertimeMinutes.ToString(), r.OvertimeMinutes > 0)),
+            ("الحالة", 1.15, TextAlignment.Center, r => (StatusToArabic(r.Status), r.Status is AttendanceStatus.Absent or AttendanceStatus.MissingPunch))
+        };
+        if (hasNotes)
+            cols.Add(("ملاحظة", 1.55, TextAlignment.Right, r => (r.EditReason ?? "", false)));
 
-        var headerBrush = Brushes.Black;
-        var borderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#666666"));
-        var altRowBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F2F2F2"));
+        var table = new Table { CellSpacing = 0, BorderBrush = blackBrush, BorderThickness = new Thickness(1.2), FontSize = 13 };
+        PrintDocumentHelper.AddProportionalColumns(table, contentWidth, cols.Select(c => c.Weight).ToList());
 
         var headerGroup = new TableRowGroup();
-        var headerRow = new TableRow { Background = headerBrush };
-        string[] headers = { "الكود", "اسم الموظف", "التاريخ", "الدخول", "الخروج", "العمل", "التأخير", "مبكر", "الإضافي", "الحالة", "ملاحظة" };
-        for (int hi = 0; hi < headers.Length; hi++)
-        {
-            var align = (hi == 0 || (hi >= 2 && hi <= 8)) ? TextAlignment.Center : TextAlignment.Right;
-            headerRow.Cells.Add(new TableCell(new Paragraph(new Run(headers[hi]))
-            {
-                Margin = new Thickness(3, 5, 3, 5),
-                FontWeight = FontWeights.Bold,
-                Foreground = Brushes.White,
-                TextAlignment = align
-            }));
-        }
+        var headerRow = new TableRow { Background = blackBrush };
+        foreach (var col in cols)
+            headerRow.Cells.Add(PrintDocumentHelper.CreateHeaderCell(col.Header, col.Align, 13.5));
         headerGroup.Rows.Add(headerRow);
         table.RowGroups.Add(headerGroup);
 
@@ -1158,34 +1158,11 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
         int idx = 0;
         foreach (var r in rows)
         {
-            var tr = new TableRow { Background = (idx++ % 2 == 1) ? altRowBrush : Brushes.White };
-            string[] cells =
+            var tr = new TableRow { Background = (idx++ % 2 == 1) ? altRowBrush : whiteBrush };
+            foreach (var col in cols)
             {
-                (r.Employee?.DeviceUserId ?? 0).ToString(),
-                r.Employee?.ArabicName ?? "",
-                r.WorkDate.ToString("yyyy-MM-dd"),
-                r.CheckIn?.ToString("HH:mm") ?? "-",
-                r.CheckOut?.ToString("HH:mm") ?? "-",
-                $"{r.WorkedMinutes / 60:D2}:{r.WorkedMinutes % 60:D2}",
-                r.LateMinutes.ToString(),
-                r.EarlyLeaveMinutes.ToString(),
-                r.OvertimeMinutes.ToString(),
-                StatusToArabic(r.Status),
-                r.EditReason ?? ""
-            };
-            for (int ci = 0; ci < cells.Length; ci++)
-            {
-                var align = (ci == 0 || (ci >= 2 && ci <= 8)) ? TextAlignment.Center : TextAlignment.Right;
-                tr.Cells.Add(new TableCell(new Paragraph(new Run(cells[ci]))
-                {
-                    Margin = new Thickness(3, 4.5, 3, 4.5),
-                    Foreground = Brushes.Black,
-                    TextAlignment = align
-                })
-                {
-                    BorderBrush = borderBrush,
-                    BorderThickness = new Thickness(0, 0, 0, 0.5)
-                });
+                var (text, bold) = col.Selector(r);
+                tr.Cells.Add(PrintDocumentHelper.CreateBodyCell(text, bold, col.Align));
             }
             bodyGroup.Rows.Add(tr);
         }

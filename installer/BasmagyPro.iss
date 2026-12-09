@@ -2,7 +2,7 @@
 [Setup]
 AppId={{8E3C6B42-9F1A-4D87-B5E2-1A9C4F7E2B61}}
 AppName=Basmagy Pro
-AppVersion=1.0.62
+AppVersion=1.0.63
 DefaultDirName={autopf}\BasmagyPro
 DefaultGroupName=Basmagy Pro
 OutputDir=..\Release

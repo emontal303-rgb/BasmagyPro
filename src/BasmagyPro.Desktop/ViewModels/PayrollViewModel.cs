@@ -752,44 +752,69 @@ public class PayrollViewModel : ViewModelBase, IDisposable
         decimal totalDeductions,
         decimal totalNetPayroll)
     {
-        var blackBrush = Brushes.Black;
-        var borderBrush = Brushes.Black;
-        var cellBorder = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#666666"));
-        var altBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F2F2F2"));
-        var totalBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#E5E5E5"));
+        var blackBrush = PrintDocumentHelper.BlackBrush;
+        var whiteBrush = PrintDocumentHelper.WhiteBrush;
+        var altBg = PrintDocumentHelper.AltRowBrush;
+        var totalBg = PrintDocumentHelper.SummaryBgBrush;
 
-        var doc = new FlowDocument
-        {
-            FlowDirection = FlowDirection.RightToLeft,
-            FontFamily = new FontFamily("Cairo, Segoe UI, Tahoma"),
-            FontSize = 11
-        };
+        var doc = PrintDocumentHelper.CreateBaseDocument(13.5);
 
         var headerPara = new Paragraph
         {
             Margin = new Thickness(0, 0, 0, 10),
-            BorderBrush = borderBrush,
-            BorderThickness = new Thickness(0, 0, 0, 1.5),
+            BorderBrush = blackBrush,
+            BorderThickness = new Thickness(0, 0, 0, 2),
             Padding = new Thickness(0, 0, 0, 6)
         };
-        headerPara.Inlines.Add(new Run(companyName + "\n") { FontSize = 15, FontWeight = FontWeights.Bold, Foreground = blackBrush });
-        headerPara.Inlines.Add(new Run($"كشف الرواتب الإجمالي — {periodTitle}  (من {from:yyyy-MM-dd} إلى {to:yyyy-MM-dd})") { FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = blackBrush });
+        headerPara.Inlines.Add(new Run(companyName + "\n") { FontSize = 20, FontWeight = FontWeights.Bold, Foreground = blackBrush });
+        headerPara.Inlines.Add(new Run($"كشف الرواتب الإجمالي — {periodTitle}  (من {from:yyyy-MM-dd} إلى {to:yyyy-MM-dd})   —   تاريخ الطباعة: {DateTime.Now:yyyy-MM-dd HH:mm}")
+        {
+            FontSize = 13.5,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = blackBrush
+        });
         doc.Blocks.Add(headerPara);
 
-        var table = new Table { CellSpacing = 0, BorderBrush = borderBrush, BorderThickness = new Thickness(1), FontSize = 10.5 };
-        double[] colWeights = { 0.52, 1.65, 0.85, 0.90, 0.55, 0.55, 0.62, 0.82, 0.82, 0.78, 0.78, 1.05, 1.05 };
-        double weightSum = colWeights.Sum();
-        foreach (var w in colWeights)
-            table.Columns.Add(new TableColumn { Width = new GridLength(contentWidth * (w / weightSum)) });
+        // إخفاء الأعمدة الثانوية الصفرية بالكامل تلقائياً لإعطاء مساحة أكبر وخط أوضح للأعمدة الفعّالة
+        bool hasAbsent = rows.Any(r => r.AbsentDays > 0);
+        bool hasLeaves = rows.Any(r => r.LeaveDays > 0);
+        bool hasBonus = rows.Any(r => r.BonusAmount > 0);
+        bool hasAdvances = rows.Any(r => r.AdvancesAmount > 0);
+        bool hasPenalties = rows.Any(r => r.PenaltiesAmount > 0);
+
+        var cols = new List<(string Header, double Weight, TextAlignment Align, Func<PayrollSummaryDto, (string Text, bool Bold)> Selector, string TotalText)>
+        {
+            ("الكود", 0.55, TextAlignment.Center, r => (r.DeviceUserId.ToString(), false), ""),
+            ("الاسم", 1.85, TextAlignment.Right, r => (r.ArabicName, true), $"الإجمالي ({rows.Count})"),
+            ("القسم", 0.85, TextAlignment.Center, r => (r.Department, false), ""),
+            ("الأساسي", 1.00, TextAlignment.Center, r => ($"{r.BaseSalary:N0}", false), $"{rows.Sum(x => x.BaseSalary):N0}"),
+            ("حضور", 0.62, TextAlignment.Center, r => (r.PresentDays.ToString(), false), "")
+        };
+
+        if (hasAbsent)
+            cols.Add(("غياب", 0.62, TextAlignment.Center, r => (r.AbsentDays.ToString(), r.AbsentDays > 0), ""));
+        if (hasLeaves)
+            cols.Add(("إجازات", 0.68, TextAlignment.Center, r => (r.LeaveDays.ToString(), false), ""));
+
+        cols.Add(("الإضافي", 0.90, TextAlignment.Center, r => ($"{r.OvertimeAmount:N0}", r.OvertimeAmount > 0), $"{totalOvertime:N0}"));
+
+        if (hasBonus)
+            cols.Add(("المكافآت", 0.90, TextAlignment.Center, r => ($"{r.BonusAmount:N0}", r.BonusAmount > 0), $"{rows.Sum(x => x.BonusAmount):N0}"));
+        if (hasAdvances)
+            cols.Add(("السلف", 0.88, TextAlignment.Center, r => ($"{r.AdvancesAmount:N0}", r.AdvancesAmount > 0), $"{rows.Sum(x => x.AdvancesAmount):N0}"));
+        if (hasPenalties)
+            cols.Add(("جزاءات", 0.88, TextAlignment.Center, r => ($"{r.PenaltiesAmount:N0}", r.PenaltiesAmount > 0), $"{rows.Sum(x => x.PenaltiesAmount):N0}"));
+
+        cols.Add(("الخصومات", 1.02, TextAlignment.Center, r => ($"{r.TotalDeductions:N0}", r.TotalDeductions > 0), $"{totalDeductions:N0}"));
+        cols.Add(("الصافي", 1.12, TextAlignment.Center, r => ($"{r.NetSalary:N0}", true), $"{totalNetPayroll:N0}"));
+
+        var table = new Table { CellSpacing = 0, BorderBrush = blackBrush, BorderThickness = new Thickness(1.2), FontSize = 13.5 };
+        PrintDocumentHelper.AddProportionalColumns(table, contentWidth, cols.Select(c => c.Weight).ToList());
 
         var headRg = new TableRowGroup();
         var headRow = new TableRow { Background = blackBrush };
-        string[] headers = { "الكود", "الاسم", "القسم", "الأساسي", "حضور", "غياب", "إجازات", "الإضافي", "المكافآت", "السلف", "جزاءات", "الخصومات", "الصافي" };
-        for (int hi = 0; hi < headers.Length; hi++)
-        {
-            var align = (hi == 0 || (hi >= 4 && hi <= 6)) ? TextAlignment.Center : TextAlignment.Right;
-            headRow.Cells.Add(new TableCell(new Paragraph(new Run(headers[hi])) { Margin = new Thickness(2.5, 5, 2.5, 5), FontWeight = FontWeights.Bold, Foreground = Brushes.White, TextAlignment = align }));
-        }
+        foreach (var col in cols)
+            headRow.Cells.Add(PrintDocumentHelper.CreateHeaderCell(col.Header, col.Align, 13.5));
         headRg.Rows.Add(headRow);
         table.RowGroups.Add(headRg);
 
@@ -797,63 +822,29 @@ public class PayrollViewModel : ViewModelBase, IDisposable
         int idx = 0;
         foreach (var r in rows)
         {
-            var tr = new TableRow { Background = (idx++ % 2 == 1) ? altBg : Brushes.White };
-            string[] cells =
+            var tr = new TableRow { Background = (idx++ % 2 == 1) ? altBg : whiteBrush };
+            for (int c = 0; c < cols.Count; c++)
             {
-                r.DeviceUserId.ToString(),
-                r.ArabicName,
-                r.Department,
-                $"{r.BaseSalary:N0}",
-                r.PresentDays.ToString(),
-                r.AbsentDays.ToString(),
-                r.LeaveDays.ToString(),
-                $"{r.OvertimeAmount:N0}",
-                $"{r.BonusAmount:N0}",
-                $"{r.AdvancesAmount:N0}",
-                $"{r.PenaltiesAmount:N0}",
-                $"{r.TotalDeductions:N0}",
-                $"{r.NetSalary:N0}"
-            };
-            for (int c = 0; c < cells.Length; c++)
-            {
-                var align = (c == 0 || (c >= 4 && c <= 6)) ? TextAlignment.Center : TextAlignment.Right;
-                var p = new Paragraph(new Run(cells[c]))
-                {
-                    Margin = new Thickness(2.5, 4.5, 2.5, 4.5),
-                    FontWeight = (c == cells.Length - 1) ? FontWeights.Bold : FontWeights.Normal,
-                    Foreground = blackBrush,
-                    TextAlignment = align
-                };
-                tr.Cells.Add(new TableCell(p) { BorderBrush = cellBorder, BorderThickness = new Thickness(0, 0, 0, 0.5) });
+                var (text, bold) = cols[c].Selector(r);
+                double? cellSize = (c == cols.Count - 1) ? 14.0 : null;
+                tr.Cells.Add(PrintDocumentHelper.CreateBodyCell(text, bold, cols[c].Align, cellSize));
             }
             bodyRg.Rows.Add(tr);
         }
 
-        // صف الإجمالي
+        // صف الإجمالي بمحاذاة مطابقة تماماً لأعمدة الجدول
         var totalRow = new TableRow { Background = totalBg };
-        string[] totals =
+        for (int c = 0; c < cols.Count; c++)
         {
-            "",
-            $"الإجمالي ({rows.Count})",
-            "",
-            $"{rows.Sum(x => x.BaseSalary):N0}",
-            "",
-            "",
-            "",
-            $"{totalOvertime:N0}",
-            $"{rows.Sum(x => x.BonusAmount):N0}",
-            $"{rows.Sum(x => x.AdvancesAmount):N0}",
-            $"{rows.Sum(x => x.PenaltiesAmount):N0}",
-            $"{totalDeductions:N0}",
-            $"{totalNetPayroll:N0}"
-        };
-        foreach (var val in totals)
-        {
-            totalRow.Cells.Add(new TableCell(new Paragraph(new Run(val)) { Margin = new Thickness(3, 5, 3, 5), FontWeight = FontWeights.Bold, Foreground = blackBrush })
-            {
-                BorderBrush = borderBrush,
-                BorderThickness = new Thickness(0, 1.2, 0, 0.5)
-            });
+            double cellSize = (c == cols.Count - 1) ? 14.5 : 13.5;
+            totalRow.Cells.Add(PrintDocumentHelper.CreateBodyCell(
+                cols[c].TotalText,
+                bold: true,
+                alignment: cols[c].Align,
+                fontSize: cellSize,
+                padding: new Thickness(5, 7, 5, 7),
+                borderThickness: new Thickness(0.5, 1.5, 0.5, 0.8),
+                borderBrush: blackBrush));
         }
         bodyRg.Rows.Add(totalRow);
 
