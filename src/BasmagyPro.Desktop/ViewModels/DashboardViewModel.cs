@@ -48,6 +48,34 @@ public class DashboardViewModel : ViewModelBase
         private set => SetProperty(ref _pulledToText, value);
     }
 
+    private int _currentBatchEmployeesCount;
+    public int CurrentBatchEmployeesCount
+    {
+        get => _currentBatchEmployeesCount;
+        private set => SetProperty(ref _currentBatchEmployeesCount, value);
+    }
+
+    private int _currentBatchPunchesCount;
+    public int CurrentBatchPunchesCount
+    {
+        get => _currentBatchPunchesCount;
+        private set => SetProperty(ref _currentBatchPunchesCount, value);
+    }
+
+    private int _currentBatchDaysCount;
+    public int CurrentBatchDaysCount
+    {
+        get => _currentBatchDaysCount;
+        private set => SetProperty(ref _currentBatchDaysCount, value);
+    }
+
+    private string _currentBatchRangeText = "لا يوجد ملف مسحوب معروض";
+    public string CurrentBatchRangeText
+    {
+        get => _currentBatchRangeText;
+        private set => SetProperty(ref _currentBatchRangeText, value);
+    }
+
     public ObservableCollection<DailyAttendance> CurrentBatchAttendance { get; } = new();
     public ICollectionView GroupedBatchAttendance { get; }
 
@@ -180,8 +208,32 @@ public class DashboardViewModel : ViewModelBase
 
         GroupedBatchAttendance.Refresh();
         BatchSummaryText = $"عرض نتائج الملف المسحوب ({fromDate:yyyy-MM-dd} إلى {toDate:yyyy-MM-dd}) — {rows.Count} سجل";
+        UpdateCurrentBatchStats();
         RefreshCounts();
         BatchUpdated?.Invoke();
+    }
+
+    private void UpdateCurrentBatchStats()
+    {
+        if (CurrentBatchAttendance.Count == 0)
+        {
+            CurrentBatchEmployeesCount = 0;
+            CurrentBatchPunchesCount = 0;
+            CurrentBatchDaysCount = 0;
+            CurrentBatchRangeText = "لا يوجد سحب معروض";
+            return;
+        }
+
+        CurrentBatchEmployeesCount = CurrentBatchAttendance.Select(a => a.EmployeeId).Distinct().Count();
+        CurrentBatchPunchesCount = CurrentBatchAttendance.Sum(a => a.TotalPunchesCount);
+        var dates = CurrentBatchAttendance.Select(a => a.WorkDate).Distinct().OrderBy(d => d).ToList();
+        CurrentBatchDaysCount = dates.Count;
+        if (dates.Count > 0)
+        {
+            var d1 = dates[0];
+            var d2 = dates[^1];
+            CurrentBatchRangeText = $"{d1:MM-dd} ({GetArabicDay(d1.DayOfWeek)}) ← {d2:MM-dd} ({GetArabicDay(d2.DayOfWeek)})";
+        }
     }
 
     public void ConfirmAndClearView()
@@ -197,6 +249,7 @@ public class DashboardViewModel : ViewModelBase
         CurrentBatchAttendance.Clear();
         SelectedAttendance = null;
         BatchSummaryText = "تم تفريغ لوحة التحكم. السجلات محفوظة في قاعدة البيانات ويمكنك سحب ملف جديد.";
+        UpdateCurrentBatchStats();
         RefreshCounts();
     }
 }

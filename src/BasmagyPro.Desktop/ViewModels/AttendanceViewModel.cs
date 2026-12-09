@@ -527,14 +527,39 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
             .Where(h => h.Date >= from && h.Date <= to)
             .ToList();
 
+        // تحديد الأيام التي تحتوي فعلياً على بصمات مسحوبة ضمن الفترة حتى لا يتم توليد سجلات "غياب" وهمية لأيام لم يُسحب لها ملف بصمة أو تم حذفها
+        var empCutoffMap = employees.ToDictionary(
+            e => e.DeviceUserId,
+            e => e.Shift?.DayCutoffTime ?? new TimeSpan(6, 0, 0));
+        var defaultCutoff = new TimeSpan(6, 0, 0);
+
+        var punchDatesInRange = rawPunches
+            .Select(p => _engine.GetSmartWorkDate(
+                p.Timestamp,
+                empCutoffMap.TryGetValue(p.DeviceUserId, out var c) ? c : defaultCutoff))
+            .Where(d => d >= from && d <= to)
+            .ToList();
+
+        if (punchDatesInRange.Count == 0)
+        {
+            AppDialog.ShowInfo(
+                $"لا توجد بصمات مسحوبة خلال الفترة من {from:yyyy-MM-dd} إلى {to:yyyy-MM-dd}.\nيرجى سحب ملف البصمة أولاً قبل حساب الحضور.",
+                "لا توجد بيانات بصمة");
+            LoadRecords();
+            return;
+        }
+
+        var effectiveFrom = punchDatesInRange.Min();
+        var effectiveTo = punchDatesInRange.Max();
+
         int updatedCount = 0;
         foreach (var emp in employees)
         {
             if (emp.Shift == null || emp.PayrollPolicy == null) continue;
-            var calculated = _engine.CalculateRange(emp, emp.Shift, emp.PayrollPolicy, rawPunches, leaves, from, to, holidays);
+            var calculated = _engine.CalculateRange(emp, emp.Shift, emp.PayrollPolicy, rawPunches, leaves, effectiveFrom, effectiveTo, holidays);
 
             var existingMap = db.DailyAttendances
-                .Where(a => a.EmployeeId == emp.Id && a.WorkDate >= from && a.WorkDate <= to)
+                .Where(a => a.EmployeeId == emp.Id && a.WorkDate >= effectiveFrom && a.WorkDate <= effectiveTo)
                 .ToDictionary(a => a.WorkDate);
 
             foreach (var item in calculated)

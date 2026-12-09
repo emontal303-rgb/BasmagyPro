@@ -12,18 +12,34 @@
         <TextBlock Grid.Row="0" Text="لوحة التحكم الرئيسية" FontSize="22" FontWeight="Bold" Foreground="{StaticResource TextDark}" Margin="0,0,0,14"/>
 
         <UniformGrid Grid.Row="1" Columns="4" Margin="0,0,0,16">
+            <!-- كارد 1: الموظفين -->
             <Button Command="{Binding GoToEmployeesCommand}" Cursor="Hand" Margin="0,0,12,0" Padding="0" BorderThickness="0" Background="Transparent"
                     HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" ToolTip="الانتقال إلى إدارة الموظفين">
                 <Button.Template>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="card" Style="{StaticResource CardBorderStyle}" Padding="18">
+                        <Border x:Name="card" Style="{StaticResource CardBorderStyle}" Padding="16">
                             <DockPanel>
-                                <Border Background="#EFF6FF" CornerRadius="10" Width="46" Height="46" DockPanel.Dock="Right" VerticalAlignment="Center">
+                                <Border Background="#EFF6FF" CornerRadius="10" Width="44" Height="44" DockPanel.Dock="Right" VerticalAlignment="Top">
                                     <TextBlock Text="&#xE716;" FontFamily="Segoe MDL2 Assets" FontSize="20" Foreground="#2563EB" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                 </Border>
                                 <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="إجمالي الموظفين المسجلين" Foreground="{StaticResource TextMuted}" FontSize="12"/>
-                                    <TextBlock Text="{Binding TotalEmployees}" FontSize="28" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}"/>
+                                    <TextBlock Text="الموظفين" Foreground="#334155" FontSize="13.5" FontWeight="Bold" Margin="0,0,0,6"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="1"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="الإجمالي المخزن" FontSize="11" Foreground="#64748B"/>
+                                            <TextBlock Text="{Binding TotalEmployees}" FontSize="22" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}"/>
+                                        </StackPanel>
+                                        <Border Grid.Column="1" Background="#E2E8F0" Margin="8,2"/>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="المسحوب باللوحة" FontSize="11" Foreground="#64748B"/>
+                                            <TextBlock Text="{Binding CurrentBatchEmployeesCount}" FontSize="22" FontWeight="Bold" Foreground="#2563EB"/>
+                                        </StackPanel>
+                                    </Grid>
                                 </StackPanel>
                             </DockPanel>
                         </Border>
@@ -37,18 +53,34 @@
                 </Button.Template>
             </Button>
 
+            <!-- كارد 2: الحركات -->
             <Button Command="{Binding GoToAttendanceCommand}" Cursor="Hand" Margin="0,0,12,0" Padding="0" BorderThickness="0" Background="Transparent"
                     HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" ToolTip="الانتقال إلى سجلات الحضور والانصراف">
                 <Button.Template>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="card" Style="{StaticResource CardBorderStyle}" Padding="18">
+                        <Border x:Name="card" Style="{StaticResource CardBorderStyle}" Padding="16">
                             <DockPanel>
-                                <Border Background="#ECFDF5" CornerRadius="10" Width="46" Height="46" DockPanel.Dock="Right" VerticalAlignment="Center">
+                                <Border Background="#ECFDF5" CornerRadius="10" Width="44" Height="44" DockPanel.Dock="Right" VerticalAlignment="Top">
                                     <TextBlock Text="&#xE823;" FontFamily="Segoe MDL2 Assets" FontSize="20" Foreground="#16A34A" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                 </Border>
                                 <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="إجمالي الحركات المخزنة" Foreground="{StaticResource TextMuted}" FontSize="12"/>
-                                    <TextBlock Text="{Binding TotalPunches}" FontSize="28" FontWeight="Bold" Foreground="#16A34A"/>
+                                    <TextBlock Text="الحركات والبصمات" Foreground="#334155" FontSize="13.5" FontWeight="Bold" Margin="0,0,0,6"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="1"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="الإجمالي المخزن" FontSize="11" Foreground="#64748B"/>
+                                            <TextBlock Text="{Binding TotalPunches}" FontSize="22" FontWeight="Bold" Foreground="#16A34A"/>
+                                        </StackPanel>
+                                        <Border Grid.Column="1" Background="#E2E8F0" Margin="8,2"/>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="المسحوب باللوحة" FontSize="11" Foreground="#64748B"/>
+                                            <TextBlock Text="{Binding CurrentBatchPunchesCount}" FontSize="22" FontWeight="Bold" Foreground="#059669"/>
+                                        </StackPanel>
+                                    </Grid>
                                 </StackPanel>
                             </DockPanel>
                         </Border>
@@ -62,23 +94,43 @@
                 </Button.Template>
             </Button>
 
+            <!-- كارد 3: الأيام والفترة -->
             <Button Command="{Binding GoToAttendanceCommand}" Cursor="Hand" Margin="0,0,12,0" Padding="0" BorderThickness="0" Background="Transparent"
                     HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" ToolTip="عرض تفاصيل الأيام المسحوبة في سجلات الحضور">
                 <Button.Template>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="card" Style="{StaticResource CardBorderStyle}" Padding="16">
                             <DockPanel>
-                                <Border Background="#EEF2FF" CornerRadius="10" Width="44" Height="44" DockPanel.Dock="Right" VerticalAlignment="Center">
+                                <Border Background="#EEF2FF" CornerRadius="10" Width="44" Height="44" DockPanel.Dock="Right" VerticalAlignment="Top">
                                     <TextBlock Text="&#xE787;" FontFamily="Segoe MDL2 Assets" FontSize="19" Foreground="#4F46E5" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                 </Border>
                                 <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="الأيام المسحوبة والفترة" Foreground="{StaticResource TextMuted}" FontSize="11.5"/>
-                                    <StackPanel Orientation="Horizontal" Margin="0,1,0,2">
-                                        <TextBlock Text="{Binding PulledDaysCount}" FontSize="24" FontWeight="Bold" Foreground="#4F46E5" VerticalAlignment="Center"/>
-                                        <TextBlock Text=" يوم" FontSize="12" FontWeight="SemiBold" Foreground="#4F46E5" VerticalAlignment="Bottom" Margin="2,0,0,4"/>
-                                    </StackPanel>
-                                    <TextBlock Text="{Binding PulledFromText}" FontSize="10.5" Foreground="{StaticResource TextDark}"/>
-                                    <TextBlock Text="{Binding PulledToText}" FontSize="10.5" Foreground="{StaticResource TextDark}"/>
+                                    <TextBlock Text="الأيام المسحوبة والفترة" Foreground="#334155" FontSize="13.5" FontWeight="Bold" Margin="0,0,0,4"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="1"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="المخزن" FontSize="11" Foreground="#64748B"/>
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding PulledDaysCount}" FontSize="20" FontWeight="Bold" Foreground="#4F46E5"/>
+                                                <TextBlock Text=" يوم" FontSize="11.5" FontWeight="SemiBold" Foreground="#4F46E5" VerticalAlignment="Bottom" Margin="2,0,0,3"/>
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding PulledFromText}" FontSize="10.5" Foreground="#1E293B"/>
+                                            <TextBlock Text="{Binding PulledToText}" FontSize="10.5" Foreground="#1E293B"/>
+                                        </StackPanel>
+                                        <Border Grid.Column="1" Background="#E2E8F0" Margin="6,2"/>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="المسحوب باللوحة" FontSize="11" Foreground="#64748B"/>
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding CurrentBatchDaysCount}" FontSize="20" FontWeight="Bold" Foreground="#4338CA"/>
+                                                <TextBlock Text=" يوم" FontSize="11.5" FontWeight="SemiBold" Foreground="#4338CA" VerticalAlignment="Bottom" Margin="2,0,0,3"/>
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding CurrentBatchRangeText}" FontSize="10.5" Foreground="#1E293B" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </Grid>
                                 </StackPanel>
                             </DockPanel>
                         </Border>
@@ -94,7 +146,7 @@
 
             <Border Style="{StaticResource CardBorderStyle}" Padding="16">
                 <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="سحب بيانات جهاز البصمة" Foreground="{StaticResource TextMuted}" FontSize="12" HorizontalAlignment="Center" Margin="0,0,0,8"/>
+                    <TextBlock Text="سحب بيانات جهاز البصمة" Foreground="#334155" FontSize="13.5" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,8"/>
                     <Button Command="{Binding AutoImportUsbCommand}" Style="{StaticResource SuccessButtonStyle}" MinHeight="36" Margin="0,0,0,8"
                             ToolTip="يتفعل تلقائياً عند توصيل فلاشة تحتوي على ملف بصمة (.dat)">
                         <StackPanel Orientation="Horizontal">
