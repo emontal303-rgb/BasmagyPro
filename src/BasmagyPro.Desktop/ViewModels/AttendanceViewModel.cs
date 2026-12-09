@@ -193,9 +193,9 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
         {
             if (!IsInstallmentsSelected || AdjustmentAmount <= 0 || InstallmentsCount <= 0)
                 return string.Empty;
-            decimal perInstallment = Math.Round(AdjustmentAmount / InstallmentsCount, 2, MidpointRounding.AwayFromZero);
+            decimal perInstallment = PayrollEngine.RoundToNearest10(AdjustmentAmount / InstallmentsCount);
             string periodLabel = SelectedInstallmentPeriod == SalaryPeriod.Weekly ? "أسبوعياً" : "شهرياً";
-            return $"قيمة القسط: {perInstallment:N2} ({periodLabel} × {InstallmentsCount})";
+            return $"قيمة القسط: {perInstallment:N0} ({periodLabel} × {InstallmentsCount})";
         }
     }
 
@@ -336,7 +336,7 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
             if (a.Type == AdjustmentType.Advance)
             {
                 repaymentSummary = a.RepaymentMode == AdvanceRepaymentMode.Installments && a.InstallmentsCount > 1
-                    ? $"قسط {Math.Round(a.Amount / a.InstallmentsCount, 2):N2} × {a.InstallmentsCount} ({(a.InstallmentPeriod == SalaryPeriod.Weekly ? "أسبوعي" : "شهري")})"
+                    ? $"قسط {PayrollEngine.RoundToNearest10(a.Amount / a.InstallmentsCount):N0} × {a.InstallmentsCount} ({(a.InstallmentPeriod == SalaryPeriod.Weekly ? "أسبوعي" : "شهري")})"
                     : "خصم كامل";
                 statusText = a.IsSettled || a.RemainingAmount <= 0m ? "مكتملة" : "نشطة";
             }
@@ -379,13 +379,14 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
         bool isInstallments = isAdvance && SelectedRepaymentMode == AdvanceRepaymentMode.Installments;
         int installments = isInstallments ? Math.Max(2, InstallmentsCount) : 1;
 
+        decimal roundedAmount = PayrollEngine.RoundToNearest10(AdjustmentAmount);
         using var db = _dbFactory.CreateDbContext();
         db.SalaryAdjustments.Add(new SalaryAdjustment
         {
             EmployeeId = AdjustmentEmployee.Id,
             Date = DateOnly.FromDateTime(AdjustmentDate),
             Type = SelectedAdjustmentType,
-            Amount = AdjustmentAmount,
+            Amount = roundedAmount,
             RepaymentMode = isAdvance ? SelectedRepaymentMode : AdvanceRepaymentMode.FullNextPayroll,
             InstallmentPeriod = SelectedInstallmentPeriod,
             InstallmentsCount = installments,
@@ -978,32 +979,32 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
         {
             FlowDirection = FlowDirection.RightToLeft,
             FontFamily = new FontFamily("Cairo, Segoe UI, Tahoma"),
-            FontSize = 11.5
+            FontSize = 12
         };
 
         var headerPara = new Paragraph
         {
-            Margin = new Thickness(0, 0, 0, 10),
+            Margin = new Thickness(0, 0, 0, 12),
             BorderBrush = Brushes.Black,
             BorderThickness = new Thickness(0, 0, 0, 1.5),
-            Padding = new Thickness(0, 0, 0, 6)
+            Padding = new Thickness(0, 0, 0, 8)
         };
         headerPara.Inlines.Add(new Run(companyName + "\n")
         {
-            FontSize = 15,
+            FontSize = 17,
             FontWeight = FontWeights.Bold,
             Foreground = Brushes.Black
         });
         headerPara.Inlines.Add(new Run($"سجل الحضور والانصراف — {scopeTitle}")
         {
-            FontSize = 11,
+            FontSize = 12.5,
             FontWeight = FontWeights.SemiBold,
             Foreground = Brushes.Black
         });
         doc.Blocks.Add(headerPara);
 
-        var table = new Table { CellSpacing = 0, BorderBrush = Brushes.Black, BorderThickness = new Thickness(1), FontSize = 11 };
-        double[] colWeights = { 0.58, 1.85, 1.05, 0.68, 0.68, 0.74, 0.66, 0.66, 0.66, 1.20, 1.55 };
+        var table = new Table { CellSpacing = 0, BorderBrush = Brushes.Black, BorderThickness = new Thickness(1), FontSize = 11.5 };
+        double[] colWeights = { 0.55, 1.65, 1.05, 0.70, 0.70, 0.75, 0.65, 0.65, 0.65, 1.15, 1.30 };
         double weightSum = colWeights.Sum();
         foreach (var w in colWeights)
             table.Columns.Add(new TableColumn { Width = new GridLength(contentWidth * (w / weightSum)) });
@@ -1020,11 +1021,14 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
             var align = (hi == 0 || (hi >= 2 && hi <= 8)) ? TextAlignment.Center : TextAlignment.Right;
             headerRow.Cells.Add(new TableCell(new Paragraph(new Run(headers[hi]))
             {
-                Margin = new Thickness(3, 5, 3, 5),
+                Margin = new Thickness(0),
                 FontWeight = FontWeights.Bold,
                 Foreground = Brushes.White,
                 TextAlignment = align
-            }));
+            })
+            {
+                Padding = new Thickness(6, 5.5, 6, 5.5)
+            });
         }
         headerGroup.Rows.Add(headerRow);
         table.RowGroups.Add(headerGroup);
@@ -1053,13 +1057,14 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
                 var align = (ci == 0 || (ci >= 2 && ci <= 8)) ? TextAlignment.Center : TextAlignment.Right;
                 tr.Cells.Add(new TableCell(new Paragraph(new Run(cells[ci]))
                 {
-                    Margin = new Thickness(3, 4.5, 3, 4.5),
+                    Margin = new Thickness(0),
                     Foreground = Brushes.Black,
                     TextAlignment = align
                 })
                 {
+                    Padding = new Thickness(6, 5, 6, 5),
                     BorderBrush = borderBrush,
-                    BorderThickness = new Thickness(0, 0, 0, 0.5)
+                    BorderThickness = new Thickness(0, 0, 0, 0.6)
                 });
             }
             bodyGroup.Rows.Add(tr);

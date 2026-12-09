@@ -142,7 +142,7 @@
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="التاريخ" Binding="{Binding DateDisplay}" Width="0.9*"/>
                                     <DataGridTextColumn Header="النوع" Binding="{Binding TypeArabic}" Width="0.8*"/>
-                                    <DataGridTextColumn Header="المبلغ" Binding="{Binding Amount, StringFormat=N2}" Width="0.8*"/>
+                                    <DataGridTextColumn Header="المبلغ" Binding="{Binding Amount, StringFormat=N0}" Width="0.8*"/>
                                     <DataGridTextColumn Header="ملاحظات" Binding="{Binding Notes}" Width="1.5*"/>
                                 </DataGrid.Columns>
                             </DataGrid>

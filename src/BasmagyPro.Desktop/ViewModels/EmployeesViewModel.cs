@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Windows.Input;
+using BasmagyPro.Application.Services;
 using BasmagyPro.Desktop.Services;
 using BasmagyPro.Domain.Entities;
 using BasmagyPro.Domain.Enums;
@@ -285,7 +286,9 @@ public class EmployeesViewModel : ViewModelBase, IDisposable
         entity.Phone = Phone.Trim();
         entity.IsActive = IsActive;
         entity.SalaryPeriod = SelectedPolicy.SalaryPeriod;
-        entity.BaseSalary = BaseSalary;
+        decimal roundedSalary = PayrollEngine.RoundToNearest10(BaseSalary);
+        BaseSalary = roundedSalary;
+        entity.BaseSalary = roundedSalary;
         entity.WorkingDaysPerPeriod = Math.Max(1, SelectedPolicy.WorkingDaysPerPeriod);
         entity.CalculationMethod = SelectedPolicy.CalculationMethod;
         entity.ShiftId = SelectedShift.Id;

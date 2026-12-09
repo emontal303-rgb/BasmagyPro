@@ -110,16 +110,16 @@ public class PdfReportService
                     {
                         table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text(r.DeviceUserId.ToString());
                         table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text(r.ArabicName);
-                        table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text($"{r.BaseSalary:N2}");
+                        table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text($"{r.BaseSalary:N0}");
                         table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text(r.PresentDays.ToString());
                         table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text(r.AbsentDays.ToString());
                         table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text(r.LeaveDays.ToString());
-                        table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text($"{r.OvertimeAmount:N2}");
-                        table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text($"{r.BonusAmount:N2}");
-                        table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text($"{r.AdvancesAmount:N2}");
-                        table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text($"{r.PenaltiesAmount:N2}");
-                        table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text($"{r.TotalDeductions:N2}");
-                        table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text($"{r.NetSalary:N2}").Bold();
+                        table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text($"{r.OvertimeAmount:N0}");
+                        table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text($"{r.BonusAmount:N0}");
+                        table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text($"{r.AdvancesAmount:N0}");
+                        table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text($"{r.PenaltiesAmount:N0}");
+                        table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text($"{r.TotalDeductions:N0}");
+                        table.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).Padding(4).Text($"{r.NetSalary:N0}").Bold();
                     }
                 });
 
@@ -197,17 +197,17 @@ public class PdfReportService
                             table.Cell().BorderBottom(1).BorderColor("#E2E8F0").Padding(5).Text(dVal);
                         }
 
-                        AddRow("الراتب الأساسي", $"{row.BaseSalary:N2}", "أيام الحضور / الغياب", $"{row.PresentDays} / {row.AbsentDays}");
-                        AddRow("بدل الإضافي", $"{row.OvertimeAmount:N2}", "تأخير / انصراف مبكر (د)", $"{row.TotalLateMinutes} / {row.TotalEarlyLeaveMinutes}");
-                        AddRow("المكافآت", $"{row.BonusAmount:N2}", "السلف / الجزاءات", $"{row.AdvancesAmount:N2} / {row.PenaltiesAmount:N2}");
-                        AddRow("نقص البصمة (أيام)", $"{row.MissingPunchDays}", "إجمالي الخصومات والسلف", $"{row.TotalDeductions:N2}");
+                        AddRow("الراتب الأساسي", $"{row.BaseSalary:N0}", "أيام الحضور / الغياب", $"{row.PresentDays} / {row.AbsentDays}");
+                        AddRow("بدل الإضافي", $"{row.OvertimeAmount:N0}", "تأخير / انصراف مبكر (د)", $"{row.TotalLateMinutes} / {row.TotalEarlyLeaveMinutes}");
+                        AddRow("المكافآت", $"{row.BonusAmount:N0}", "السلف / الجزاءات", $"{row.AdvancesAmount:N0} / {row.PenaltiesAmount:N0}");
+                        AddRow("نقص البصمة (أيام)", $"{row.MissingPunchDays}", "إجمالي الخصومات والسلف", $"{row.TotalDeductions:N0}");
                     });
 
                     col.Item().PaddingTop(12).Background("#EFF6FF").Border(1).BorderColor("#93C5FD").Padding(10)
                         .Row(net =>
                         {
                             net.RelativeItem().Text("صافي الراتب المستحق").Bold().FontSize(13).FontColor("#0F172A");
-                            net.ConstantItem(140).AlignLeft().Text($"{row.NetSalary:N2}").Bold().FontSize(15).FontColor("#16A34A");
+                            net.ConstantItem(140).AlignLeft().Text($"{row.NetSalary:N0}").Bold().FontSize(15).FontColor("#16A34A");
                         });
                 });
 

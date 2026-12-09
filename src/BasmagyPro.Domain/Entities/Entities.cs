@@ -216,14 +216,14 @@ public class SalaryAdjustment
             return 0m;
 
         if (RepaymentMode == AdvanceRepaymentMode.FullNextPayroll || InstallmentsCount <= 1)
-            return remaining;
+            return Math.Round(remaining / 10m, 0, MidpointRounding.AwayFromZero) * 10m;
 
-        decimal installment = Math.Round(Amount / InstallmentsCount, 2, MidpointRounding.AwayFromZero);
+        decimal installment = Math.Round((Amount / InstallmentsCount) / 10m, 0, MidpointRounding.AwayFromZero) * 10m;
         if (installment <= 0m)
-            return remaining;
+            return Math.Round(remaining / 10m, 0, MidpointRounding.AwayFromZero) * 10m;
 
-        if (remaining <= installment || remaining - installment < 0.05m)
-            return remaining;
+        if (remaining <= installment || remaining - installment < 10m)
+            return Math.Round(remaining / 10m, 0, MidpointRounding.AwayFromZero) * 10m;
 
         return installment;
     }

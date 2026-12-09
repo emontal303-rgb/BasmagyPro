@@ -125,7 +125,7 @@
                     </Border>
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="إجمالي صافي الرواتب" Foreground="{StaticResource TextMuted}" FontSize="12"/>
-                        <TextBlock Text="{Binding TotalNetPayroll, StringFormat=N2}" FontSize="24" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}"/>
+                        <TextBlock Text="{Binding TotalNetPayroll, StringFormat=N0}" FontSize="24" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}"/>
                     </StackPanel>
                 </DockPanel>
             </Border>
@@ -137,7 +137,7 @@
                     </Border>
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="إجمالي الإضافي" Foreground="{StaticResource TextMuted}" FontSize="12"/>
-                        <TextBlock Text="{Binding TotalOvertime, StringFormat=N2}" FontSize="24" FontWeight="Bold" Foreground="{StaticResource SuccessGreen}"/>
+                        <TextBlock Text="{Binding TotalOvertime, StringFormat=N0}" FontSize="24" FontWeight="Bold" Foreground="{StaticResource SuccessGreen}"/>
                     </StackPanel>
                 </DockPanel>
             </Border>
@@ -149,7 +149,7 @@
                     </Border>
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="إجمالي الخصومات" Foreground="{StaticResource TextMuted}" FontSize="12"/>
-                        <TextBlock Text="{Binding TotalDeductions, StringFormat=N2}" FontSize="24" FontWeight="Bold" Foreground="{StaticResource DangerRed}"/>
+                        <TextBlock Text="{Binding TotalDeductions, StringFormat=N0}" FontSize="24" FontWeight="Bold" Foreground="{StaticResource DangerRed}"/>
                     </StackPanel>
                 </DockPanel>
             </Border>
@@ -163,18 +163,18 @@
                     <DataGridTextColumn Header="الكود" Binding="{Binding DeviceUserId}" Width="0.5*"/>
                     <DataGridTextColumn Header="الاسم" Binding="{Binding ArabicName}" Width="1.4*"/>
                     <DataGridTextColumn Header="القسم" Binding="{Binding Department}" Width="0.8*"/>
-                    <DataGridTextColumn Header="الأساسي" Binding="{Binding BaseSalary, StringFormat=N2}" Width="0.85*"/>
+                    <DataGridTextColumn Header="الأساسي" Binding="{Binding BaseSalary, StringFormat=N0}" Width="0.85*"/>
                     <DataGridTextColumn Header="حضور" Binding="{Binding PresentDays}" Width="0.5*"/>
                     <DataGridTextColumn Header="غياب" Binding="{Binding AbsentDays}" Width="0.5*"/>
                     <DataGridTextColumn Header="إجازات" Binding="{Binding LeaveDays}" Width="0.55*"/>
                     <DataGridTextColumn Header="نقص بصمة" Binding="{Binding MissingPunchDays}" Width="0.65*"/>
                     <DataGridTextColumn Header="تأخير (د)" Binding="{Binding TotalLateMinutes}" Width="0.65*"/>
-                    <DataGridTextColumn Header="الإضافي" Binding="{Binding OvertimeAmount, StringFormat=N2}" Width="0.75*"/>
-                    <DataGridTextColumn Header="المكافآت" Binding="{Binding BonusAmount, StringFormat=N2}" Width="0.75*"/>
-                    <DataGridTextColumn Header="السلف" Binding="{Binding AdvancesAmount, StringFormat=N2}" Width="0.75*"/>
-                    <DataGridTextColumn Header="جزاءات" Binding="{Binding PenaltiesAmount, StringFormat=N2}" Width="0.75*"/>
-                    <DataGridTextColumn Header="إجمالي الخصومات" Binding="{Binding TotalDeductions, StringFormat=N2}" Width="0.9*"/>
-                    <DataGridTextColumn Header="الصافي" Binding="{Binding NetSalary, StringFormat=N2}" Width="0.95*">
+                    <DataGridTextColumn Header="الإضافي" Binding="{Binding OvertimeAmount, StringFormat=N0}" Width="0.75*"/>
+                    <DataGridTextColumn Header="المكافآت" Binding="{Binding BonusAmount, StringFormat=N0}" Width="0.75*"/>
+                    <DataGridTextColumn Header="السلف" Binding="{Binding AdvancesAmount, StringFormat=N0}" Width="0.75*"/>
+                    <DataGridTextColumn Header="جزاءات" Binding="{Binding PenaltiesAmount, StringFormat=N0}" Width="0.75*"/>
+                    <DataGridTextColumn Header="إجمالي الخصومات" Binding="{Binding TotalDeductions, StringFormat=N0}" Width="0.9*"/>
+                    <DataGridTextColumn Header="الصافي" Binding="{Binding NetSalary, StringFormat=N0}" Width="0.95*">
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock">
                                 <Setter Property="FontWeight" Value="Bold"/>
@@ -228,9 +228,9 @@
                                     <DataGridTextColumn Header="النطاق الزمني" Binding="{Binding DateRangeLabel}" Width="1.3*"/>
                                     <DataGridTextColumn Header="الدورة" Binding="{Binding CycleLabel}" Width="0.8*"/>
                                     <DataGridTextColumn Header="الموظفين" Binding="{Binding EmployeesCount}" Width="0.6*"/>
-                                    <DataGridTextColumn Header="إجمالي الإضافي" Binding="{Binding TotalOvertime, StringFormat=N2}" Width="0.85*"/>
-                                    <DataGridTextColumn Header="إجمالي الخصومات" Binding="{Binding TotalDeductions, StringFormat=N2}" Width="0.9*"/>
-                                    <DataGridTextColumn Header="إجمالي الصافي" Binding="{Binding TotalNetPayroll, StringFormat=N2}" Width="0.95*"/>
+                                    <DataGridTextColumn Header="إجمالي الإضافي" Binding="{Binding TotalOvertime, StringFormat=N0}" Width="0.85*"/>
+                                    <DataGridTextColumn Header="إجمالي الخصومات" Binding="{Binding TotalDeductions, StringFormat=N0}" Width="0.9*"/>
+                                    <DataGridTextColumn Header="إجمالي الصافي" Binding="{Binding TotalNetPayroll, StringFormat=N0}" Width="0.95*"/>
                                     <DataGridTextColumn Header="تاريخ الإغلاق" Binding="{Binding ClosedAt, StringFormat=yyyy-MM-dd HH:mm}" Width="1.1*"/>
                                     <DataGridTextColumn Header="بواسطة" Binding="{Binding ClosedBy}" Width="0.8*"/>
                                 </DataGrid.Columns>
@@ -276,18 +276,18 @@
                                     <DataGridTextColumn Header="الكود" Binding="{Binding DeviceUserId}" Width="0.5*"/>
                                     <DataGridTextColumn Header="الاسم" Binding="{Binding ArabicName}" Width="1.4*"/>
                                     <DataGridTextColumn Header="القسم" Binding="{Binding Department}" Width="0.8*"/>
-                                    <DataGridTextColumn Header="الأساسي" Binding="{Binding BaseSalary, StringFormat=N2}" Width="0.85*"/>
+                                    <DataGridTextColumn Header="الأساسي" Binding="{Binding BaseSalary, StringFormat=N0}" Width="0.85*"/>
                                     <DataGridTextColumn Header="حضور" Binding="{Binding PresentDays}" Width="0.5*"/>
                                     <DataGridTextColumn Header="غياب" Binding="{Binding AbsentDays}" Width="0.5*"/>
                                     <DataGridTextColumn Header="إجازات" Binding="{Binding LeaveDays}" Width="0.55*"/>
                                     <DataGridTextColumn Header="نقص بصمة" Binding="{Binding MissingPunchDays}" Width="0.65*"/>
                                     <DataGridTextColumn Header="تأخير (د)" Binding="{Binding TotalLateMinutes}" Width="0.65*"/>
-                                    <DataGridTextColumn Header="الإضافي" Binding="{Binding OvertimeAmount, StringFormat=N2}" Width="0.75*"/>
-                                    <DataGridTextColumn Header="المكافآت" Binding="{Binding BonusAmount, StringFormat=N2}" Width="0.75*"/>
-                                    <DataGridTextColumn Header="السلف" Binding="{Binding AdvancesAmount, StringFormat=N2}" Width="0.75*"/>
-                                    <DataGridTextColumn Header="جزاءات" Binding="{Binding PenaltiesAmount, StringFormat=N2}" Width="0.75*"/>
-                                    <DataGridTextColumn Header="إجمالي الخصومات" Binding="{Binding TotalDeductions, StringFormat=N2}" Width="0.9*"/>
-                                    <DataGridTextColumn Header="الصافي" Binding="{Binding NetSalary, StringFormat=N2}" Width="0.95*">
+                                    <DataGridTextColumn Header="الإضافي" Binding="{Binding OvertimeAmount, StringFormat=N0}" Width="0.75*"/>
+                                    <DataGridTextColumn Header="المكافآت" Binding="{Binding BonusAmount, StringFormat=N0}" Width="0.75*"/>
+                                    <DataGridTextColumn Header="السلف" Binding="{Binding AdvancesAmount, StringFormat=N0}" Width="0.75*"/>
+                                    <DataGridTextColumn Header="جزاءات" Binding="{Binding PenaltiesAmount, StringFormat=N0}" Width="0.75*"/>
+                                    <DataGridTextColumn Header="إجمالي الخصومات" Binding="{Binding TotalDeductions, StringFormat=N0}" Width="0.9*"/>
+                                    <DataGridTextColumn Header="الصافي" Binding="{Binding NetSalary, StringFormat=N0}" Width="0.95*">
                                         <DataGridTextColumn.ElementStyle>
                                             <Style TargetType="TextBlock">
                                                 <Setter Property="FontWeight" Value="Bold"/>

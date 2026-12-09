@@ -15,9 +15,10 @@ public class PayrollEngine
         IEnumerable<LeaveRecord>? leaves = null)
     {
         var list = attendanceRecords.ToList();
-        decimal baseSalary = Math.Max(0m, employee.BaseSalary);
+        decimal rawBaseSalary = Math.Max(0m, employee.BaseSalary);
+        decimal baseSalary = RoundToNearest10(rawBaseSalary);
         int periodDays = Math.Max(1, policy.WorkingDaysPerPeriod);
-        decimal dailyRate = baseSalary / periodDays;
+        decimal dailyRate = rawBaseSalary / periodDays;
         decimal hourlyRate = dailyRate / (decimal)Math.Max(1.0, shift.RequiredDailyHours);
         decimal minuteRate = hourlyRate / 60m;
 
@@ -44,10 +45,10 @@ public class PayrollEngine
         int nonWorkedHolidayDays = list.Count(a => a.Status == AttendanceStatus.Holiday && a.WorkedMinutes <= 0);
 
         var empAdjustments = adjustments?.Where(a => a.EmployeeId == employee.Id).ToList() ?? new List<SalaryAdjustment>();
-        decimal bonusAmount = Math.Round(empAdjustments.Where(a => a.Type == AdjustmentType.Bonus).Sum(a => Math.Max(0m, a.Amount)), 2);
-        decimal advancesAmount = Math.Round(empAdjustments.Where(a => a.Type == AdjustmentType.Advance).Sum(a => a.GetScheduledAdvanceDeduction()), 2);
-        decimal penaltiesAmount = Math.Round(empAdjustments.Where(a => a.Type == AdjustmentType.Penalty).Sum(a => Math.Max(0m, a.Amount)), 2);
-        decimal adjustmentsDeduction = Math.Round(advancesAmount + penaltiesAmount, 2);
+        decimal bonusAmount = RoundToNearest10(empAdjustments.Where(a => a.Type == AdjustmentType.Bonus).Sum(a => Math.Max(0m, a.Amount)));
+        decimal advancesAmount = RoundToNearest10(empAdjustments.Where(a => a.Type == AdjustmentType.Advance).Sum(a => a.GetScheduledAdvanceDeduction()));
+        decimal penaltiesAmount = RoundToNearest10(empAdjustments.Where(a => a.Type == AdjustmentType.Penalty).Sum(a => Math.Max(0m, a.Amount)));
+        decimal adjustmentsDeduction = advancesAmount + penaltiesAmount;
 
         decimal overtimeAmount;
         decimal deductions = 0m;
@@ -57,23 +58,25 @@ public class PayrollEngine
         {
             // ساعات الإضافي مشمولة بالسعر العادي (1.0x) داخل totalWorkedMins، فيُضاف فرق المعامل فقط (OvertimeMultiplier - 1)
             decimal premiumMultiplier = Math.Max(0m, overtimeMultiplier - 1m);
-            overtimeAmount = Math.Round(totalOvertimeMins * minuteRate * premiumMultiplier, 2);
+            overtimeAmount = RoundToNearest10(totalOvertimeMins * minuteRate * premiumMultiplier);
             decimal paidOffAmount = (paidLeaveDays + nonWorkedHolidayDays) * dailyRate;
+            decimal grossWorked = RoundToNearest10((totalWorkedMins * minuteRate) + paidOffAmount);
             deductions = adjustmentsDeduction;
-            netSalary = Math.Max(0m, Math.Round((totalWorkedMins * minuteRate) + paidOffAmount + overtimeAmount + bonusAmount - deductions, 2));
+            netSalary = Math.Max(0m, RoundToNearest10(grossWorked + overtimeAmount + bonusAmount - deductions));
         }
         else if (policy.CalculationMethod == SalaryCalculationMethod.ActualWorkedHours)
         {
             decimal workedHours = totalWorkedMins / 60m;
             decimal premiumMultiplier = Math.Max(0m, overtimeMultiplier - 1m);
-            overtimeAmount = Math.Round(totalOvertimeMins * minuteRate * premiumMultiplier, 2);
+            overtimeAmount = RoundToNearest10(totalOvertimeMins * minuteRate * premiumMultiplier);
             decimal paidOffAmount = (paidLeaveDays + nonWorkedHolidayDays) * dailyRate;
+            decimal grossWorked = RoundToNearest10((workedHours * hourlyRate) + paidOffAmount);
             deductions = adjustmentsDeduction;
-            netSalary = Math.Max(0m, Math.Round((workedHours * hourlyRate) + paidOffAmount + overtimeAmount + bonusAmount - deductions, 2));
+            netSalary = Math.Max(0m, RoundToNearest10(grossWorked + overtimeAmount + bonusAmount - deductions));
         }
         else // FixedWithDeductions
         {
-            overtimeAmount = Math.Round(totalOvertimeMins * minuteRate * overtimeMultiplier, 2);
+            overtimeAmount = RoundToNearest10(totalOvertimeMins * minuteRate * overtimeMultiplier);
 
             // خصم الغياب ونقص البصمة والإجازة بدون راتب
             deductions += absentDays * dailyRate * absentPenaltyDays;
@@ -92,8 +95,9 @@ public class PayrollEngine
             else
                 deductions += CalculateSlabDeductions(list.Where(d => d.EarlyLeaveMinutes > 0).Select(d => d.EarlyLeaveMinutes), policy.GetEffectiveEarlyLeaveSlabs(), dailyRate, hourlyRate, minuteRate);
 
-            deductions = Math.Round(deductions + adjustmentsDeduction, 2);
-            netSalary = Math.Max(0m, Math.Round(baseSalary + overtimeAmount + bonusAmount - deductions, 2));
+            // تقريب إجمالي الخصومات لأقرب 10
+            deductions = RoundToNearest10(deductions + adjustmentsDeduction);
+            netSalary = Math.Max(0m, RoundToNearest10(baseSalary + overtimeAmount + bonusAmount - deductions));
         }
 
         return new PayrollSummaryDto
@@ -158,4 +162,7 @@ public class PayrollEngine
         }
         return total;
     }
+
+    public static decimal RoundToNearest10(decimal value)
+        => Math.Round(value / 10m, 0, MidpointRounding.AwayFromZero) * 10m;
 }

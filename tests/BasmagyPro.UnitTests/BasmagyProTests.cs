@@ -143,14 +143,14 @@ public class BasmagyProTests
             new SalaryAdjustment { EmployeeId = 1, Type = AdjustmentType.Advance, Amount = 100m }
         };
 
-        // daily=100, hourly=10, overtime=10*1.5=15, absent=100, missing=50, late=10, advance=100 -> deductions=260, bonus=200
-        // net = 2600 + 15 + 200 - 260 = 2555
+        // daily=100, hourly=10, overtime=10*1.5=15 -> 20 (rounded to nearest 10), absent=100, missing=50, late=10, advance=100 -> deductions=260, bonus=200
+        // net = 2600 + 20 + 200 - 260 = 2560
         var summary = engine.CalculatePayroll(emp, shift, policy, records, adjustments);
 
-        Assert.Equal(15m, summary.OvertimeAmount);
+        Assert.Equal(20m, summary.OvertimeAmount);
         Assert.Equal(200m, summary.BonusAmount);
         Assert.Equal(260m, summary.TotalDeductions);
-        Assert.Equal(2555m, summary.NetSalary);
+        Assert.Equal(2560m, summary.NetSalary);
     }
 
     [Fact]

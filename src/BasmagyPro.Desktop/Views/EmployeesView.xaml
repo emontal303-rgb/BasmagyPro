@@ -95,7 +95,7 @@
                             <DataGridTextColumn Header="الاسم بالجهاز" Binding="{Binding EnglishDeviceName}" Width="1.2*"/>
                             <DataGridTextColumn Header="القسم" Binding="{Binding Department}" Width="1*"/>
                             <DataGridTextColumn Header="الدورة" Binding="{Binding PayrollPolicy.SalaryPeriod, Converter={StaticResource ArabicEnumConverter}}" Width="0.85*"/>
-                            <DataGridTextColumn Header="الراتب" Binding="{Binding BaseSalary, StringFormat=N2}" Width="1*"/>
+                            <DataGridTextColumn Header="الراتب" Binding="{Binding BaseSalary, StringFormat=N0}" Width="1*"/>
                             <DataGridTextColumn Header="الحالة" Binding="{Binding IsActive, Converter={StaticResource ArabicEnumConverter}}" Width="0.7*"/>
                         </DataGrid.Columns>
                     </DataGrid>
@@ -156,7 +156,7 @@
 
                         <Separator Margin="0,6,0,10"/>
                         <TextBlock Text="الراتب الأساسي" Style="{StaticResource FieldLabelStyle}"/>
-                        <TextBox Text="{Binding BaseSalary}" Style="{StaticResource InputBoxStyle}" Margin="0,0,0,4"/>
+                        <TextBox Text="{Binding BaseSalary, StringFormat=N0}" Style="{StaticResource InputBoxStyle}" Margin="0,0,0,4"/>
                         <TextBlock Text="ملاحظة: دورة الراتب وأيام العمل وطريقة الاحتساب تُحدد من صفحة السياسات."
                                    FontSize="11" Foreground="{StaticResource TextMuted}" Margin="0,0,0,8"/>
 
