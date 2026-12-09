@@ -78,11 +78,11 @@ public class AttendanceEngine
         int remainingPerm = permMins - usedForLate;
         daily.LateMinutes = lateDiff > Math.Max(0, shift.GracePeriodMinutes) ? lateDiff : 0;
 
-        // حساب الانصراف المبكر مع الاستفادة من بقية دقائق الإذن
+        // حساب الانصراف المبكر مع الاستفادة من بقية دقائق الإذن ومراعاة فترة السماح (انصراف)
         var earlyDiff = (int)(expectedEndMin - checkOutMin).TotalMinutes;
         if (earlyDiff > 0 && remainingPerm > 0)
             earlyDiff = Math.Max(0, earlyDiff - remainingPerm);
-        daily.EarlyLeaveMinutes = earlyDiff > 0 ? earlyDiff : 0;
+        daily.EarlyLeaveMinutes = earlyDiff > Math.Max(0, shift.EarlyLeaveGracePeriodMinutes) ? earlyDiff : 0;
 
         // الإضافي يُحتسب فقط بعد نهاية الوردية الرسمية وبعد استيفاء ساعات العمل المطلوبة للوردية
         var overtimeDiff = (int)(checkOutMin - expectedEndMin).TotalMinutes;

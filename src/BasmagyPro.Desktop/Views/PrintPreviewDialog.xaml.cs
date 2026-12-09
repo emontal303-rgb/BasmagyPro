@@ -4,6 +4,8 @@ using System.Printing;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Xps.Packaging;
 using BasmagyPro.Desktop.Services;
 
@@ -341,8 +343,9 @@ public partial class PrintPreviewDialog : Window
                 PrintTicket = BuildPrintTicket(queue, landscape)
             };
 
-            // إرسال نفس المستند الثابت المعروض في المعاينة مباشرةً للطابعة بدون أي إعادة بناء أو اختلاف
-            dlg.PrintDocument(_fixedDocument!.DocumentPaginator, _jobTitle);
+            // إرسال كل صفحة مصوّرة بدقة 300 DPI لضمان مطابقة 100% للمعاينة وتفادي اختفاء النصوص في تعريفات الطابعات
+            var rasterPaginator = new RasterizedDocumentPaginator(_fixedDocument!.DocumentPaginator, dpi: 300);
+            dlg.PrintDocument(rasterPaginator, _jobTitle);
             AppDialog.ShowInfo($"تم إرسال \"{_jobTitle}\" إلى الطابعة ({queue.Name}) بنجاح.", "تمت الطباعة");
             Close();
         }
@@ -378,9 +381,82 @@ public partial class PrintPreviewDialog : Window
         if (chosenLandscape != landscape || _fixedDocument == null)
             RebuildPreview(chosenLandscape);
 
-        dlg.PrintDocument(_fixedDocument!.DocumentPaginator, _jobTitle);
+        var rasterPaginator = new RasterizedDocumentPaginator(_fixedDocument!.DocumentPaginator, dpi: 300);
+        dlg.PrintDocument(rasterPaginator, _jobTitle);
         Close();
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
+
+    /// <summary>
+    /// يحوّل كل صفحة إلى صورة نقطية عالية الدقة (300 DPI) لحظة إرسالها للطابعة،
+    /// لتفادي أخطاء GDIExporter / تعريفات الطابعات التي تُسقط بعض نصوص الخطوط العربية المدمجة أو العناوين البيضاء على خلفية سوداء.
+    /// </summary>
+    private sealed class RasterizedDocumentPaginator : DocumentPaginator
+    {
+        private readonly DocumentPaginator _source;
+        private readonly double _dpi;
+
+        public RasterizedDocumentPaginator(DocumentPaginator source, double dpi = 300)
+        {
+            _source = source;
+            _dpi = dpi;
+        }
+
+        public override bool IsPageCountValid => _source.IsPageCountValid;
+        public override int PageCount => _source.PageCount;
+
+        public override Size PageSize
+        {
+            get => _source.PageSize;
+            set => _source.PageSize = value;
+        }
+
+        public override IDocumentPaginatorSource Source => _source.Source;
+
+        public override DocumentPage GetPage(int pageNumber)
+        {
+            using var srcPage = _source.GetPage(pageNumber);
+            var size = (srcPage.Size.Width > 0 && srcPage.Size.Height > 0)
+                ? srcPage.Size
+                : _source.PageSize;
+
+            if (srcPage.Visual is UIElement uie && (!uie.IsMeasureValid || !uie.IsArrangeValid))
+            {
+                uie.Measure(size);
+                uie.Arrange(new Rect(size));
+                uie.UpdateLayout();
+            }
+
+            double scale = _dpi / 96.0;
+            int pixelWidth = Math.Max(1, (int)Math.Ceiling(size.Width * scale));
+            int pixelHeight = Math.Max(1, (int)Math.Ceiling(size.Height * scale));
+
+            var container = new DrawingVisual();
+            using (var dc = container.RenderOpen())
+            {
+                dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, size.Width, size.Height));
+                var brush = new VisualBrush(srcPage.Visual)
+                {
+                    Stretch = Stretch.None,
+                    AlignmentX = AlignmentX.Left,
+                    AlignmentY = AlignmentY.Top
+                };
+                dc.DrawRectangle(brush, null, new Rect(0, 0, size.Width, size.Height));
+            }
+
+            var rtb = new RenderTargetBitmap(pixelWidth, pixelHeight, _dpi, _dpi, PixelFormats.Pbgra32);
+            rtb.Render(container);
+            rtb.Freeze();
+
+            var outVisual = new DrawingVisual();
+            using (var dc = outVisual.RenderOpen())
+            {
+                dc.DrawImage(rtb, new Rect(0, 0, size.Width, size.Height));
+            }
+
+            var bounds = new Rect(0, 0, size.Width, size.Height);
+            return new DocumentPage(outVisual, size, bounds, bounds);
+        }
+    }
 }

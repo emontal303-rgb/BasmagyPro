@@ -585,4 +585,53 @@ public class BasmagyProTests
         Assert.Equal(4m, smallRemaining.GetScheduledAdvanceDeduction());
         Assert.Equal(15m, oddRemaining.GetScheduledAdvanceDeduction());
     }
+
+    [Fact]
+    public void EarlyLeaveGracePeriod_ShouldWaiveWithinGraceAndDeductFullMinutesWhenExceeded()
+    {
+        var attEngine = new AttendanceEngine();
+        var payEngine = new PayrollEngine();
+
+        var shift = new Shift
+        {
+            StartTime = new TimeSpan(13, 0, 0),
+            EndTime = new TimeSpan(23, 0, 0), // 11 مساءً
+            DayCutoffTime = new TimeSpan(6, 0, 0),
+            RequiredDailyHours = 10.0,
+            GracePeriodMinutes = 15,
+            EarlyLeaveGracePeriodMinutes = 60,
+            WeeklyOffDay = DayOfWeek.Friday
+        };
+
+        var policy = new PayrollPolicy
+        {
+            CalculationMethod = SalaryCalculationMethod.FixedWithDeductions,
+            WorkingDaysPerPeriod = 26,
+            EarlyLeaveDeductionMode = DeductionMode.BySlabs,
+            EarlyLeaveSlabsJson = System.Text.Json.JsonSerializer.Serialize(new List<LateSlabRule>
+            {
+                new() { MaxMinutes = 61, PenaltyUnit = SlabPenaltyUnit.Hours, PenaltyValue = 1 }
+            })
+        };
+
+        var emp = new Employee { Id = 11, DeviceUserId = 11, BaseSalary = 2600m }; // 100/day = 10/hour
+        var d1 = new DateOnly(2026, 12, 7); // داخل فترة السماح (10:01 -> 59 دقيقة)
+        var d2 = new DateOnly(2026, 12, 8); // متجاوز لفترة السماح (09:59 -> 61 دقيقة)
+
+        var punches = new[]
+        {
+            new RawPunchLog { DeviceUserId = 11, Timestamp = new DateTime(2026, 12, 7, 13, 0, 0) },
+            new RawPunchLog { DeviceUserId = 11, Timestamp = new DateTime(2026, 12, 7, 22, 1, 0) },
+            new RawPunchLog { DeviceUserId = 11, Timestamp = new DateTime(2026, 12, 8, 13, 0, 0) },
+            new RawPunchLog { DeviceUserId = 11, Timestamp = new DateTime(2026, 12, 8, 21, 59, 0) }
+        };
+
+        var daily = attEngine.CalculateRange(emp, shift, policy, punches, Array.Empty<LeaveRecord>(), d1, d2);
+        Assert.Equal(0, daily[0].EarlyLeaveMinutes);
+        Assert.Equal(61, daily[1].EarlyLeaveMinutes);
+
+        var summary = payEngine.CalculatePayroll(emp, shift, policy, daily);
+        Assert.Equal(10m, summary.TotalDeductions); // خصم ساعة واحدة (10 جنيه) عن يوم 8 فقط
+        Assert.Equal(2590m, summary.NetSalary);
+    }
 }

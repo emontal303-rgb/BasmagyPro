@@ -156,6 +156,7 @@ public partial class App : System.Windows.Application
                 Notes TEXT NOT NULL
             );");
 
+        TryAddColumn(db, "Shifts", "EarlyLeaveGracePeriodMinutes", "INTEGER NOT NULL DEFAULT 0");
         TryAddColumn(db, "PayrollPolicies", "SalaryPeriod", "INTEGER NOT NULL DEFAULT 2");
         TryAddColumn(db, "PayrollPolicies", "CalculationMethod", "INTEGER NOT NULL DEFAULT 1");
         TryAddColumn(db, "PayrollPolicies", "WorkingDaysPerPeriod", "INTEGER NOT NULL DEFAULT 26");

@@ -67,7 +67,7 @@ public static class PrintDocumentHelper
         };
 
         TextOptions.SetTextFormattingMode(doc, TextFormattingMode.Ideal);
-        TextOptions.SetTextRenderingMode(doc, TextRenderingMode.ClearType);
+        TextOptions.SetTextRenderingMode(doc, TextRenderingMode.Grayscale);
         return doc;
     }
 

@@ -122,6 +122,9 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase, IDisposable
     private int _gracePeriodMinutes = 15;
     public int GracePeriodMinutes { get => _gracePeriodMinutes; set => SetProperty(ref _gracePeriodMinutes, value); }
 
+    private int _earlyLeaveGracePeriodMinutes = 0;
+    public int EarlyLeaveGracePeriodMinutes { get => _earlyLeaveGracePeriodMinutes; set => SetProperty(ref _earlyLeaveGracePeriodMinutes, value); }
+
     private DayOfWeek _weeklyOffDay = DayOfWeek.Friday;
     public DayOfWeek WeeklyOffDay { get => _weeklyOffDay; set => SetProperty(ref _weeklyOffDay, value); }
 
@@ -321,6 +324,7 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase, IDisposable
             _suppressAutoHours = false;
         }
         GracePeriodMinutes = s.GracePeriodMinutes;
+        EarlyLeaveGracePeriodMinutes = s.EarlyLeaveGracePeriodMinutes;
         WeeklyOffDay = s.WeeklyOffDay;
     }
 
@@ -344,6 +348,7 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase, IDisposable
             _suppressAutoHours = false;
         }
         GracePeriodMinutes = 15;
+        EarlyLeaveGracePeriodMinutes = 0;
         WeeklyOffDay = DayOfWeek.Friday;
     }
 
@@ -387,6 +392,7 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase, IDisposable
         entity.DayCutoffTime = cutoff;
         entity.RequiredDailyHours = Math.Max(1.0, RequiredDailyHours);
         entity.GracePeriodMinutes = Math.Max(0, GracePeriodMinutes);
+        entity.EarlyLeaveGracePeriodMinutes = Math.Max(0, EarlyLeaveGracePeriodMinutes);
         entity.WeeklyOffDay = WeeklyOffDay;
 
         db.AuditLogs.Add(new AuditLog

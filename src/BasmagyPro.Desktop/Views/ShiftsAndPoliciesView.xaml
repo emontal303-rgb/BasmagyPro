@@ -90,26 +90,22 @@
                         </Grid>
 
                         <Grid Margin="0,0,0,14">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0" Margin="0,0,8,0" ToolTip="عدد ساعات العمل اليومية القياسية للوردية (الافتراضي: 10). يُستخدم في حساب أجر الساعة والدقيقة عند احتساب الرواتب والخصومات والإضافي.">
+                            <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,8,10" ToolTip="عدد ساعات العمل اليومية القياسية للوردية (الافتراضي: 10). يُستخدم في حساب أجر الساعة والدقيقة عند احتساب الرواتب والخصومات والإضافي.">
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                                     <TextBlock Text="الساعات المطلوبة" Style="{StaticResource FieldLabelStyle}" Margin="0"/>
                                     <TextBlock Text="&#xE946;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{StaticResource AccentBlue}" Opacity="0.75" VerticalAlignment="Center" Margin="5,1,0,0"/>
                                 </StackPanel>
                                 <TextBox Text="{Binding RequiredDailyHours}" Style="{StaticResource InputBoxStyle}"/>
                             </StackPanel>
-                            <StackPanel Grid.Column="1" Margin="0,0,8,0" ToolTip="عدد دقائق السماح بعد وقت البداية قبل احتساب التأخير (مثال: 15 دقيقة). إذا تأخر الموظف أكثر منها يُحسب التأخير من وقت البداية.">
-                                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                                    <TextBlock Text="فترة السماح (د)" Style="{StaticResource FieldLabelStyle}" Margin="0"/>
-                                    <TextBlock Text="&#xE946;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{StaticResource AccentBlue}" Opacity="0.75" VerticalAlignment="Center" Margin="5,1,0,0"/>
-                                </StackPanel>
-                                <TextBox Text="{Binding GracePeriodMinutes}" Style="{StaticResource InputBoxStyle}"/>
-                            </StackPanel>
-                            <StackPanel Grid.Column="2" ToolTip="يوم الراحة الأسبوعي الرسمي للوردية (الافتراضي: الجمعة). عدم البصمة في هذا اليوم يُسجّل كإجازة أسبوعية بدون خصم غياب.">
+                            <StackPanel Grid.Row="0" Grid.Column="1" Margin="0,0,0,10" ToolTip="يوم الراحة الأسبوعي الرسمي للوردية (الافتراضي: الجمعة). عدم البصمة في هذا اليوم يُسجّل كإجازة أسبوعية بدون خصم غياب.">
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                                     <TextBlock Text="الإجازة الأسبوعية" Style="{StaticResource FieldLabelStyle}" Margin="0"/>
                                     <TextBlock Text="&#xE946;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{StaticResource AccentBlue}" Opacity="0.75" VerticalAlignment="Center" Margin="5,1,0,0"/>
@@ -121,6 +117,20 @@
                                         </DataTemplate>
                                     </ComboBox.ItemTemplate>
                                 </ComboBox>
+                            </StackPanel>
+                            <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,8,0" ToolTip="عدد دقائق السماح بعد وقت البداية قبل احتساب التأخير (مثال: 15 دقيقة). إذا تأخر الموظف أكثر منها يُحسب التأخير من وقت البداية.">
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                    <TextBlock Text="فترة السماح (حضور) (د)" Style="{StaticResource FieldLabelStyle}" Margin="0"/>
+                                    <TextBlock Text="&#xE946;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{StaticResource AccentBlue}" Opacity="0.75" VerticalAlignment="Center" Margin="5,1,0,0"/>
+                                </StackPanel>
+                                <TextBox Text="{Binding GracePeriodMinutes}" Style="{StaticResource InputBoxStyle}"/>
+                            </StackPanel>
+                            <StackPanel Grid.Row="1" Grid.Column="1" ToolTip="عدد دقائق السماح قبل وقت النهاية الرسمي بدون خصم انصراف مبكر (مثال: 60 دقيقة). إذا انصرف الموظف قبلها بأكثر من فترة السماح يُحسب الانصراف المبكر من وقت النهاية الرسمي.">
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                    <TextBlock Text="فترة السماح (انصراف) (د)" Style="{StaticResource FieldLabelStyle}" Margin="0"/>
+                                    <TextBlock Text="&#xE946;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{StaticResource AccentBlue}" Opacity="0.75" VerticalAlignment="Center" Margin="5,1,0,0"/>
+                                </StackPanel>
+                                <TextBox Text="{Binding EarlyLeaveGracePeriodMinutes}" Style="{StaticResource InputBoxStyle}"/>
                             </StackPanel>
                         </Grid>
 

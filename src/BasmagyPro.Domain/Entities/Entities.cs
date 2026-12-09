@@ -12,6 +12,7 @@ public class Shift
     public TimeSpan DayCutoffTime { get; set; } = new(6, 0, 0); // الحد الفاصل لتجاوز منتصف الليل
     public double RequiredDailyHours { get; set; } = 10.0;
     public int GracePeriodMinutes { get; set; } = 15;
+    public int EarlyLeaveGracePeriodMinutes { get; set; } = 0;
     public DayOfWeek WeeklyOffDay { get; set; } = DayOfWeek.Friday;
     public bool CrossesMidnight => EndTime < StartTime;
 }
