@@ -759,21 +759,9 @@ public class PayrollViewModel : ViewModelBase, IDisposable
 
         var doc = PrintDocumentHelper.CreateBaseDocument(13.5);
 
-        var headerPara = new Paragraph
-        {
-            Margin = new Thickness(0, 0, 0, 10),
-            BorderBrush = blackBrush,
-            BorderThickness = new Thickness(0, 0, 0, 2),
-            Padding = new Thickness(0, 0, 0, 6)
-        };
-        headerPara.Inlines.Add(new Run(companyName + "\n") { FontSize = 20, FontWeight = FontWeights.Bold, Foreground = blackBrush });
-        headerPara.Inlines.Add(new Run($"كشف الرواتب الإجمالي — {periodTitle}  (من {from:yyyy-MM-dd} إلى {to:yyyy-MM-dd})   —   تاريخ الطباعة: {DateTime.Now:yyyy-MM-dd HH:mm}")
-        {
-            FontSize = 13.5,
-            FontWeight = FontWeights.SemiBold,
-            Foreground = blackBrush
-        });
-        doc.Blocks.Add(headerPara);
+        // ترويسة مركزية مختصرة باسم الشركة وفترة الكشف مع أسماء الأيام
+        var subtitle = $"كشف الرواتب عن الفترة:   {PrintDocumentHelper.FormatArabicPeriodRange(from, to)}";
+        doc.Blocks.Add(PrintDocumentHelper.CreateCenteredReportHeader(companyName, subtitle));
 
         // إخفاء الأعمدة الثانوية الصفرية بالكامل تلقائياً لإعطاء مساحة أكبر وخط أوضح للأعمدة الفعّالة
         bool hasAbsent = rows.Any(r => r.AbsentDays > 0);
@@ -784,29 +772,29 @@ public class PayrollViewModel : ViewModelBase, IDisposable
 
         var cols = new List<(string Header, double Weight, TextAlignment Align, Func<PayrollSummaryDto, (string Text, bool Bold)> Selector, string TotalText)>
         {
-            ("الكود", 0.55, TextAlignment.Center, r => (r.DeviceUserId.ToString(), false), ""),
-            ("الاسم", 1.85, TextAlignment.Right, r => (r.ArabicName, true), $"الإجمالي ({rows.Count})"),
-            ("القسم", 0.85, TextAlignment.Center, r => (r.Department, false), ""),
-            ("الأساسي", 1.00, TextAlignment.Center, r => ($"{r.BaseSalary:N0}", false), $"{rows.Sum(x => x.BaseSalary):N0}"),
-            ("حضور", 0.62, TextAlignment.Center, r => (r.PresentDays.ToString(), false), "")
+            ("الكود", 0.55, PrintDocumentHelper.CenterAlign, r => (r.DeviceUserId.ToString(), false), ""),
+            ("الاسم", 1.85, PrintDocumentHelper.RtlRightAlign, r => (r.ArabicName, true), $"الإجمالي ({rows.Count})"),
+            ("القسم", 0.85, PrintDocumentHelper.CenterAlign, r => (r.Department, false), ""),
+            ("الأساسي", 1.00, PrintDocumentHelper.CenterAlign, r => ($"{r.BaseSalary:N0}", false), $"{rows.Sum(x => x.BaseSalary):N0}"),
+            ("حضور", 0.62, PrintDocumentHelper.CenterAlign, r => (r.PresentDays.ToString(), false), "")
         };
 
         if (hasAbsent)
-            cols.Add(("غياب", 0.62, TextAlignment.Center, r => (r.AbsentDays.ToString(), r.AbsentDays > 0), ""));
+            cols.Add(("غياب", 0.62, PrintDocumentHelper.CenterAlign, r => (r.AbsentDays.ToString(), r.AbsentDays > 0), ""));
         if (hasLeaves)
-            cols.Add(("إجازات", 0.68, TextAlignment.Center, r => (r.LeaveDays.ToString(), false), ""));
+            cols.Add(("إجازات", 0.68, PrintDocumentHelper.CenterAlign, r => (r.LeaveDays.ToString(), false), ""));
 
-        cols.Add(("الإضافي", 0.90, TextAlignment.Center, r => ($"{r.OvertimeAmount:N0}", r.OvertimeAmount > 0), $"{totalOvertime:N0}"));
+        cols.Add(("الإضافي", 0.90, PrintDocumentHelper.CenterAlign, r => ($"{r.OvertimeAmount:N0}", r.OvertimeAmount > 0), $"{totalOvertime:N0}"));
 
         if (hasBonus)
-            cols.Add(("المكافآت", 0.90, TextAlignment.Center, r => ($"{r.BonusAmount:N0}", r.BonusAmount > 0), $"{rows.Sum(x => x.BonusAmount):N0}"));
+            cols.Add(("المكافآت", 0.90, PrintDocumentHelper.CenterAlign, r => ($"{r.BonusAmount:N0}", r.BonusAmount > 0), $"{rows.Sum(x => x.BonusAmount):N0}"));
         if (hasAdvances)
-            cols.Add(("السلف", 0.88, TextAlignment.Center, r => ($"{r.AdvancesAmount:N0}", r.AdvancesAmount > 0), $"{rows.Sum(x => x.AdvancesAmount):N0}"));
+            cols.Add(("السلف", 0.88, PrintDocumentHelper.CenterAlign, r => ($"{r.AdvancesAmount:N0}", r.AdvancesAmount > 0), $"{rows.Sum(x => x.AdvancesAmount):N0}"));
         if (hasPenalties)
-            cols.Add(("جزاءات", 0.88, TextAlignment.Center, r => ($"{r.PenaltiesAmount:N0}", r.PenaltiesAmount > 0), $"{rows.Sum(x => x.PenaltiesAmount):N0}"));
+            cols.Add(("جزاءات", 0.88, PrintDocumentHelper.CenterAlign, r => ($"{r.PenaltiesAmount:N0}", r.PenaltiesAmount > 0), $"{rows.Sum(x => x.PenaltiesAmount):N0}"));
 
-        cols.Add(("الخصومات", 1.02, TextAlignment.Center, r => ($"{r.TotalDeductions:N0}", r.TotalDeductions > 0), $"{totalDeductions:N0}"));
-        cols.Add(("الصافي", 1.12, TextAlignment.Center, r => ($"{r.NetSalary:N0}", true), $"{totalNetPayroll:N0}"));
+        cols.Add(("الخصومات", 1.02, PrintDocumentHelper.CenterAlign, r => ($"{r.TotalDeductions:N0}", r.TotalDeductions > 0), $"{totalDeductions:N0}"));
+        cols.Add(("الصافي", 1.12, PrintDocumentHelper.CenterAlign, r => ($"{r.NetSalary:N0}", true), $"{totalNetPayroll:N0}"));
 
         var table = new Table { CellSpacing = 0, BorderBrush = blackBrush, BorderThickness = new Thickness(1.2), FontSize = 13.5 };
         PrintDocumentHelper.AddProportionalColumns(table, contentWidth, cols.Select(c => c.Weight).ToList());
@@ -842,7 +830,7 @@ public class PayrollViewModel : ViewModelBase, IDisposable
                 bold: true,
                 alignment: cols[c].Align,
                 fontSize: cellSize,
-                padding: new Thickness(5, 7, 5, 7),
+                padding: new Thickness(6, 7, 6, 7),
                 borderThickness: new Thickness(0.5, 1.5, 0.5, 0.8),
                 borderBrush: blackBrush));
         }

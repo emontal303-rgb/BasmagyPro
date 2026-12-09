@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -15,6 +16,13 @@ public static class PrintDocumentHelper
     // هوامش جانبية قليلة ومضبوطة (حوالي 5.3 مم يمين ويسار، و6 مم أعلى وأسفل)
     public const double DefaultMarginX = 20.0;
     public const double DefaultMarginY = 22.0;
+
+    // في WPF مع FlowDirection=RightToLeft يتم عكس Left و Right:
+    // TextAlignment.Left = بداية السطر (يمين الصفحة)
+    // TextAlignment.Right = نهاية السطر (يسار الصفحة)
+    public const TextAlignment RtlRightAlign = TextAlignment.Left;
+    public const TextAlignment RtlLeftAlign = TextAlignment.Right;
+    public const TextAlignment CenterAlign = TextAlignment.Center;
 
     // ألوان الطباعة القياسية (أبيض وأسود فقط بتباين عالٍ بدون أي ألوان)
     public static readonly Brush BlackBrush = Brushes.Black;
@@ -55,7 +63,7 @@ public static class PrintDocumentHelper
             ColumnGap = 0,
             IsOptimalParagraphEnabled = false,
             IsHyphenationEnabled = false,
-            TextAlignment = TextAlignment.Right
+            TextAlignment = RtlRightAlign
         };
 
         TextOptions.SetTextFormattingMode(doc, TextFormattingMode.Ideal);
@@ -63,21 +71,72 @@ public static class PrintDocumentHelper
         return doc;
     }
 
+    /// <summary>
+    /// إضافة أعمدة متناسبة مع ترك هامش أمان للإطار الخارجي للجدول حتى لا يُقتطع الإطار الأيسر أو الأيمن.
+    /// </summary>
     public static void AddProportionalColumns(Table table, double totalWidth, IReadOnlyList<double> weights)
     {
         double sum = weights.Sum();
         if (sum <= 0) return;
 
+        // طرح 4 نقاط لضمان ظهور الإطار الخارجي الأيمن والأيسر للجدول بسمترية كاملة
+        double usableWidth = Math.Max(160, totalWidth - 4.0);
         foreach (var w in weights)
         {
             table.Columns.Add(new TableColumn
             {
-                Width = new GridLength(Math.Max(24, totalWidth * (w / sum)))
+                Width = new GridLength(Math.Max(24, usableWidth * (w / sum)))
             });
         }
     }
 
-    public static TableCell CreateHeaderCell(string text, TextAlignment alignment = TextAlignment.Center, double fontSize = 13.5)
+    public static string GetArabicDayName(DayOfWeek day) => day switch
+    {
+        DayOfWeek.Saturday => "السبت",
+        DayOfWeek.Sunday => "الأحد",
+        DayOfWeek.Monday => "الاثنين",
+        DayOfWeek.Tuesday => "الثلاثاء",
+        DayOfWeek.Wednesday => "الأربعاء",
+        DayOfWeek.Thursday => "الخميس",
+        DayOfWeek.Friday => "الجمعة",
+        _ => ""
+    };
+
+    public static string FormatArabicDateWithDay(DateOnly date)
+        => $"{GetArabicDayName(date.DayOfWeek)} {date.Day}-{date.Month}-{date.Year}";
+
+    public static string FormatArabicPeriodRange(DateOnly from, DateOnly to)
+        => $"{FormatArabicDateWithDay(from)}   إلى   {FormatArabicDateWithDay(to)}";
+
+    /// <summary>
+    /// إنشاء ترويسة مركزية أنيقة (اسم الشركة بالمنتصف + البيان المختصر أسفله بالمنتصف).
+    /// </summary>
+    public static Paragraph CreateCenteredReportHeader(string companyName, string subtitleLine)
+    {
+        var headerPara = new Paragraph
+        {
+            TextAlignment = CenterAlign,
+            Margin = new Thickness(0, 0, 0, 12),
+            BorderBrush = BlackBrush,
+            BorderThickness = new Thickness(0, 0, 0, 2),
+            Padding = new Thickness(0, 0, 0, 8)
+        };
+        headerPara.Inlines.Add(new Run(companyName + "\n")
+        {
+            FontSize = 22,
+            FontWeight = FontWeights.Bold,
+            Foreground = BlackBrush
+        });
+        headerPara.Inlines.Add(new Run(subtitleLine)
+        {
+            FontSize = 14,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = BlackBrush
+        });
+        return headerPara;
+    }
+
+    public static TableCell CreateHeaderCell(string text, TextAlignment alignment = CenterAlign, double fontSize = 13.5)
     {
         var p = new Paragraph(new Run(text))
         {
@@ -90,7 +149,7 @@ public static class PrintDocumentHelper
 
         return new TableCell(p)
         {
-            Padding = new Thickness(5, 7, 5, 7),
+            Padding = new Thickness(6, 7, 6, 7),
             BorderBrush = BlackBrush,
             BorderThickness = new Thickness(0.5, 0, 0.5, 0)
         };
@@ -99,7 +158,7 @@ public static class PrintDocumentHelper
     public static TableCell CreateBodyCell(
         string text,
         bool bold = false,
-        TextAlignment alignment = TextAlignment.Right,
+        TextAlignment alignment = RtlRightAlign,
         double? fontSize = null,
         Thickness? padding = null,
         Thickness? borderThickness = null,
@@ -117,7 +176,7 @@ public static class PrintDocumentHelper
 
         return new TableCell(p)
         {
-            Padding = padding ?? new Thickness(5, 5.5, 5, 5.5),
+            Padding = padding ?? new Thickness(6, 5.5, 6, 5.5),
             BorderBrush = borderBrush ?? GridBorderBrush,
             BorderThickness = borderThickness ?? new Thickness(0.5, 0, 0.5, 0.6)
         };

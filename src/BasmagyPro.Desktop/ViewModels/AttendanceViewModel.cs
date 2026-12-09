@@ -1105,44 +1105,36 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
 
         var doc = PrintDocumentHelper.CreateBaseDocument(13.5);
 
-        var headerPara = new Paragraph
+        string subtitle;
+        if (rows.Count > 0)
         {
-            Margin = new Thickness(0, 0, 0, 10),
-            BorderBrush = blackBrush,
-            BorderThickness = new Thickness(0, 0, 0, 2),
-            Padding = new Thickness(0, 0, 0, 6)
-        };
-        headerPara.Inlines.Add(new Run(companyName + "\n")
+            var minD = rows.Min(r => r.WorkDate);
+            var maxD = rows.Max(r => r.WorkDate);
+            subtitle = $"سجل الحضور والانصراف عن الفترة:   {PrintDocumentHelper.FormatArabicPeriodRange(minD, maxD)}";
+        }
+        else
         {
-            FontSize = 20,
-            FontWeight = FontWeights.Bold,
-            Foreground = blackBrush
-        });
-        headerPara.Inlines.Add(new Run($"سجل الحضور والانصراف — {scopeTitle}   —   تاريخ الطباعة: {DateTime.Now:yyyy-MM-dd HH:mm}")
-        {
-            FontSize = 13.5,
-            FontWeight = FontWeights.SemiBold,
-            Foreground = blackBrush
-        });
-        doc.Blocks.Add(headerPara);
+            subtitle = $"سجل الحضور والانصراف — {scopeTitle}";
+        }
+        doc.Blocks.Add(PrintDocumentHelper.CreateCenteredReportHeader(companyName, subtitle));
 
         // إخفاء عمود الملاحظة تلقائياً إذا كانت جميع السجلات بدون ملاحظات لتكبير مساحة الأعمدة ووضوح الخط
         bool hasNotes = rows.Any(r => !string.IsNullOrWhiteSpace(r.EditReason));
         var cols = new List<(string Header, double Weight, TextAlignment Align, Func<DailyAttendance, (string Text, bool Bold)> Selector)>
         {
-            ("الكود", 0.58, TextAlignment.Center, r => ((r.Employee?.DeviceUserId ?? 0).ToString(), false)),
-            ("اسم الموظف", 1.85, TextAlignment.Right, r => (r.Employee?.ArabicName ?? "", true)),
-            ("التاريخ", 1.15, TextAlignment.Center, r => (r.WorkDate.ToString("yyyy-MM-dd"), false)),
-            ("الدخول", 0.72, TextAlignment.Center, r => (r.CheckIn?.ToString("HH:mm") ?? "-", false)),
-            ("الخروج", 0.72, TextAlignment.Center, r => (r.CheckOut?.ToString("HH:mm") ?? "-", false)),
-            ("العمل", 0.78, TextAlignment.Center, r => ($"{r.WorkedMinutes / 60:D2}:{r.WorkedMinutes % 60:D2}", false)),
-            ("التأخير", 0.70, TextAlignment.Center, r => (r.LateMinutes.ToString(), r.LateMinutes > 0)),
-            ("مبكر", 0.68, TextAlignment.Center, r => (r.EarlyLeaveMinutes.ToString(), r.EarlyLeaveMinutes > 0)),
-            ("الإضافي", 0.72, TextAlignment.Center, r => (r.OvertimeMinutes.ToString(), r.OvertimeMinutes > 0)),
-            ("الحالة", 1.15, TextAlignment.Center, r => (StatusToArabic(r.Status), r.Status is AttendanceStatus.Absent or AttendanceStatus.MissingPunch))
+            ("الكود", 0.58, PrintDocumentHelper.CenterAlign, r => ((r.Employee?.DeviceUserId ?? 0).ToString(), false)),
+            ("اسم الموظف", 1.85, PrintDocumentHelper.RtlRightAlign, r => (r.Employee?.ArabicName ?? "", true)),
+            ("التاريخ", 1.15, PrintDocumentHelper.CenterAlign, r => (r.WorkDate.ToString("yyyy-MM-dd"), false)),
+            ("الدخول", 0.72, PrintDocumentHelper.CenterAlign, r => (r.CheckIn?.ToString("HH:mm") ?? "-", false)),
+            ("الخروج", 0.72, PrintDocumentHelper.CenterAlign, r => (r.CheckOut?.ToString("HH:mm") ?? "-", false)),
+            ("العمل", 0.78, PrintDocumentHelper.CenterAlign, r => ($"{r.WorkedMinutes / 60:D2}:{r.WorkedMinutes % 60:D2}", false)),
+            ("التأخير", 0.70, PrintDocumentHelper.CenterAlign, r => (r.LateMinutes.ToString(), r.LateMinutes > 0)),
+            ("مبكر", 0.68, PrintDocumentHelper.CenterAlign, r => (r.EarlyLeaveMinutes.ToString(), r.EarlyLeaveMinutes > 0)),
+            ("الإضافي", 0.72, PrintDocumentHelper.CenterAlign, r => (r.OvertimeMinutes.ToString(), r.OvertimeMinutes > 0)),
+            ("الحالة", 1.15, PrintDocumentHelper.CenterAlign, r => (StatusToArabic(r.Status), r.Status is AttendanceStatus.Absent or AttendanceStatus.MissingPunch))
         };
         if (hasNotes)
-            cols.Add(("ملاحظة", 1.55, TextAlignment.Right, r => (r.EditReason ?? "", false)));
+            cols.Add(("ملاحظة", 1.55, PrintDocumentHelper.RtlRightAlign, r => (r.EditReason ?? "", false)));
 
         var table = new Table { CellSpacing = 0, BorderBrush = blackBrush, BorderThickness = new Thickness(1.2), FontSize = 13 };
         PrintDocumentHelper.AddProportionalColumns(table, contentWidth, cols.Select(c => c.Weight).ToList());
