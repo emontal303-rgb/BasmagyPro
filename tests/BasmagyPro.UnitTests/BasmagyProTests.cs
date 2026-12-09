@@ -558,4 +558,31 @@ public class BasmagyProTests
         Assert.Equal(60, daily[0].EarlyLeaveMinutes); // 22:30 vs 23:30 = 60m exact (not truncated to 59m)
         Assert.Equal(0, daily[0].LateMinutes);
     }
+
+    [Fact]
+    public void SalaryAdjustment_GetScheduledAdvanceDeduction_ShouldReturnExactRemainingWithoutOverDeductingOrStalling()
+    {
+        var smallRemaining = new SalaryAdjustment
+        {
+            EmployeeId = 1,
+            Type = AdjustmentType.Advance,
+            Amount = 104m,
+            PaidAmount = 100m,
+            RepaymentMode = AdvanceRepaymentMode.FullNextPayroll,
+            InstallmentsCount = 1
+        };
+
+        var oddRemaining = new SalaryAdjustment
+        {
+            EmployeeId = 1,
+            Type = AdjustmentType.Advance,
+            Amount = 115m,
+            PaidAmount = 100m,
+            RepaymentMode = AdvanceRepaymentMode.Installments,
+            InstallmentsCount = 3
+        };
+
+        Assert.Equal(4m, smallRemaining.GetScheduledAdvanceDeduction());
+        Assert.Equal(15m, oddRemaining.GetScheduledAdvanceDeduction());
+    }
 }

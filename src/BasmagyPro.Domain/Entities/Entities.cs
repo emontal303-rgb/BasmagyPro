@@ -215,15 +215,16 @@ public class SalaryAdjustment
         if (remaining <= 0m)
             return 0m;
 
+        // عند السداد الكامل أو القسط الأخير يُعاد المتبقي الدقيق لضمان تسوية السلفة بالكامل دون زيادة أو رصيد عالق
         if (RepaymentMode == AdvanceRepaymentMode.FullNextPayroll || InstallmentsCount <= 1)
-            return Math.Round(remaining / 10m, 0, MidpointRounding.AwayFromZero) * 10m;
+            return remaining;
 
         decimal installment = Math.Round((Amount / InstallmentsCount) / 10m, 0, MidpointRounding.AwayFromZero) * 10m;
         if (installment <= 0m)
-            return Math.Round(remaining / 10m, 0, MidpointRounding.AwayFromZero) * 10m;
+            return remaining;
 
         if (remaining <= installment || remaining - installment < 10m)
-            return Math.Round(remaining / 10m, 0, MidpointRounding.AwayFromZero) * 10m;
+            return remaining;
 
         return installment;
     }

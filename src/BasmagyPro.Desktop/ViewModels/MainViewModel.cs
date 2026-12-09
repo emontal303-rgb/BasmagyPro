@@ -296,7 +296,7 @@ public class MainViewModel : ViewModelBase, IDisposable
         {
             var root = drive.RootDirectory;
             var datFiles = root.GetFiles("*.dat", SearchOption.TopDirectoryOnly)
-                .Where(f => f.Length > 0)
+                .Where(IsNonEmptyDatFile)
                 .ToArray();
             if (datFiles.Length == 0) continue;
 
@@ -320,6 +320,48 @@ public class MainViewModel : ViewModelBase, IDisposable
             files.Add(latestAttLog.FullName);
 
         return files;
+    }
+
+    private static bool IsNonEmptyDatFile(FileInfo file)
+    {
+        try
+        {
+            if (!file.Exists || file.Length <= 0)
+                return false;
+
+            // فحص الملفات الصغيرة للتأكد أنها ليست مجرد مسافات فارغة أو بايتات صفرية
+            if (file.Length <= 4096)
+            {
+                var bytes = File.ReadAllBytes(file.FullName);
+                return HasMeaningfulContent(bytes);
+            }
+
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool HasMeaningfulContent(byte[] bytes)
+    {
+        if (bytes.Length == 0)
+            return false;
+
+        int start = 0;
+        // تجاهل UTF-8 BOM إن وُجد
+        if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
+            start = 3;
+
+        for (int i = start; i < bytes.Length; i++)
+        {
+            byte b = bytes[i];
+            if (b != 0 && b != (byte)' ' && b != (byte)'\t' && b != (byte)'\r' && b != (byte)'\n')
+                return true;
+        }
+
+        return false;
     }
 
     private void OpenEmployeeSettings(int employeeId)
@@ -434,14 +476,39 @@ public class MainViewModel : ViewModelBase, IDisposable
 
         var userFiles = new List<string>();
         var attLogFiles = new List<string>();
+        int skippedEmpty = 0;
 
         foreach (var file in filePaths)
         {
+            if (string.IsNullOrWhiteSpace(file) || !File.Exists(file))
+                continue;
+
+            var info = new FileInfo(file);
+            if (info.Length <= 0)
+            {
+                skippedEmpty++;
+                continue;
+            }
+
             var bytes = await File.ReadAllBytesAsync(file);
+            if (!HasMeaningfulContent(bytes))
+            {
+                skippedEmpty++;
+                continue;
+            }
+
             if (ZkUserDatExporter.IsUserDatFormat(bytes))
                 userFiles.Add(file);
             else
                 attLogFiles.Add(file);
+        }
+
+        if (userFiles.Count == 0 && attLogFiles.Count == 0)
+        {
+            StatusMessage = skippedEmpty > 0
+                ? $"تم تجاهل ({skippedEmpty}) ملف فارغ (مساحته صفر أو بلا بيانات)."
+                : "لم يتم العثور على ملفات صالحة للاستيراد.";
+            return;
         }
 
         int usersAdded = 0, usersUpdated = 0;
@@ -493,7 +560,8 @@ public class MainViewModel : ViewModelBase, IDisposable
 
         int inserted = 0, duplicates = 0, invalid = 0, autoRegistered = 0;
         DateTime? batchMin = null, batchMax = null;
-        var batchDeviceUserIds = new HashSet<int>();
+        DateTime? newMin = null, newMax = null;
+        var newDeviceUserIds = new HashSet<int>();
 
         if (attLogFiles.Count > 0)
         {
@@ -537,7 +605,6 @@ public class MainViewModel : ViewModelBase, IDisposable
 
                 foreach (var r in records)
                 {
-                    batchDeviceUserIds.Add(r.DeviceUserId);
 
                     if (!knownEmpIds.Contains(r.DeviceUserId))
                     {
@@ -575,6 +642,9 @@ public class MainViewModel : ViewModelBase, IDisposable
                         WorkCode = r.WorkCode
                     });
                     existingKeys.Add((r.DeviceUserId, r.Timestamp));
+                    if (newMin == null || r.Timestamp < newMin) newMin = r.Timestamp;
+                    if (newMax == null || r.Timestamp > newMax) newMax = r.Timestamp;
+                    newDeviceUserIds.Add(r.DeviceUserId);
                     inserted++;
                     fileInserted++;
                 }
@@ -590,14 +660,14 @@ public class MainViewModel : ViewModelBase, IDisposable
 
             await db.SaveChangesAsync();
 
-            if (batchMin.HasValue && batchMax.HasValue)
+            if (inserted > 0 && newMin.HasValue && newMax.HasValue)
             {
-                // مراعاة البصمات الواقعة بعد منتصف الليل وقبل الحد الفاصل في أول يوم من الملف
+                // حساب وتحديث الأيام التي دخلت فيها بصمات جديدة فقط (الفرق فقط) مع مراعاة بصمات ما بعد منتصف الليل
                 var maxCutoff = db.Shifts.AsNoTracking().Select(s => s.DayCutoffTime).AsEnumerable().DefaultIfEmpty(new TimeSpan(6, 0, 0)).Max();
-                var calcFrom = batchMin.Value.TimeOfDay < maxCutoff
-                    ? batchMin.Value.Date.AddDays(-1)
-                    : batchMin.Value.Date;
-                var calcTo = batchMax.Value.Date;
+                var calcFrom = newMin.Value.TimeOfDay < maxCutoff
+                    ? newMin.Value.Date.AddDays(-1)
+                    : newMin.Value.Date;
+                var calcTo = newMax.Value.Date;
 
                 _attendanceVm.FromDate = calcFrom;
                 _attendanceVm.ToDate = calcTo;
@@ -606,23 +676,43 @@ public class MainViewModel : ViewModelBase, IDisposable
                 _dashboardVm.ShowBatchAttendance(
                     DateOnly.FromDateTime(calcFrom),
                     DateOnly.FromDateTime(calcTo),
-                    batchDeviceUserIds);
+                    newDeviceUserIds);
+
+                _payrollVm.RefreshIfLoaded();
+            }
+            else if (usersAdded > 0)
+            {
+                SyncAttendanceFromRawPunches();
+                _payrollVm.RefreshIfLoaded();
             }
         }
         else if (userFiles.Count > 0)
         {
             SyncAttendanceFromRawPunches();
+            _payrollVm.RefreshIfLoaded();
         }
 
         _dashboardVm.RefreshCounts();
         _employeesVm.LoadData();
 
+        string emptyNote = skippedEmpty > 0 ? $" (تم تجاهل {skippedEmpty} ملف فارغ)" : string.Empty;
+
         if (attLogFiles.Count > 0 && userFiles.Count > 0)
-            StatusMessage = $"تم سحب الموظفين ({usersAdded} جديد، {usersUpdated} محدث) وسحب البصمات ({inserted} جديدة، {duplicates} مكررة).";
+        {
+            StatusMessage = inserted > 0
+                ? $"تم سحب الموظفين ({usersAdded} جديد، {usersUpdated} محدث) وتخزين الفرق فقط ({inserted} حركة جديدة، {duplicates} مكررة){emptyNote}."
+                : $"تم سحب الموظفين ({usersAdded} جديد، {usersUpdated} محدث) — جميع البصمات مسجلة مسبقاً (0 جديدة، {duplicates} مكررة){emptyNote}.";
+        }
         else if (attLogFiles.Count > 0)
-            StatusMessage = $"تم سحب ملف البصمة بنجاح: {inserted} حركة جديدة، {duplicates} مكررة، وتم تعريف {autoRegistered} موظف جديد.";
+        {
+            StatusMessage = inserted > 0
+                ? $"تم سحب الفرق بنجاح وتحديث جدول الحضور: {inserted} حركة جديدة، {duplicates} مكررة، وتم تعريف {autoRegistered} موظف جديد{emptyNote}."
+                : $"جميع البصمات في الملف مسجلة مسبقاً — لم يُضف أي تكرار (0 حركة جديدة، {duplicates} مكررة){emptyNote}.";
+        }
         else
-            StatusMessage = $"تم سحب ملف الموظفين (user.dat): {usersAdded} موظف جديد، {usersUpdated} تم تحديث أسمائهم.";
+        {
+            StatusMessage = $"تم سحب ملف الموظفين (user.dat): {usersAdded} موظف جديد، {usersUpdated} تم تحديث أسمائهم{emptyNote}.";
+        }
     }
 
     private void SyncAttendanceFromRawPunches()

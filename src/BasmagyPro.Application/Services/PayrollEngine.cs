@@ -16,7 +16,7 @@ public class PayrollEngine
     {
         var list = attendanceRecords.ToList();
         decimal rawBaseSalary = Math.Max(0m, employee.BaseSalary);
-        decimal baseSalary = RoundToNearest10(rawBaseSalary);
+        decimal baseSalary = rawBaseSalary;
         int periodDays = Math.Max(1, policy.WorkingDaysPerPeriod);
         decimal dailyRate = rawBaseSalary / periodDays;
         decimal hourlyRate = dailyRate / (decimal)Math.Max(1.0, shift.RequiredDailyHours);
@@ -45,9 +45,9 @@ public class PayrollEngine
         int nonWorkedHolidayDays = list.Count(a => a.Status == AttendanceStatus.Holiday && a.WorkedMinutes <= 0);
 
         var empAdjustments = adjustments?.Where(a => a.EmployeeId == employee.Id).ToList() ?? new List<SalaryAdjustment>();
-        decimal bonusAmount = RoundToNearest10(empAdjustments.Where(a => a.Type == AdjustmentType.Bonus).Sum(a => Math.Max(0m, a.Amount)));
-        decimal advancesAmount = RoundToNearest10(empAdjustments.Where(a => a.Type == AdjustmentType.Advance).Sum(a => a.GetScheduledAdvanceDeduction()));
-        decimal penaltiesAmount = RoundToNearest10(empAdjustments.Where(a => a.Type == AdjustmentType.Penalty).Sum(a => Math.Max(0m, a.Amount)));
+        decimal bonusAmount = empAdjustments.Where(a => a.Type == AdjustmentType.Bonus).Sum(a => Math.Max(0m, a.Amount));
+        decimal advancesAmount = empAdjustments.Where(a => a.Type == AdjustmentType.Advance).Sum(a => a.GetScheduledAdvanceDeduction());
+        decimal penaltiesAmount = empAdjustments.Where(a => a.Type == AdjustmentType.Penalty).Sum(a => Math.Max(0m, a.Amount));
         decimal adjustmentsDeduction = advancesAmount + penaltiesAmount;
 
         decimal overtimeAmount;
