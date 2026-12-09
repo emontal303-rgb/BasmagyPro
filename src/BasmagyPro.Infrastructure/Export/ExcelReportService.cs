@@ -46,6 +46,10 @@ public class ExcelReportService
             ws.Cell(rowIdx, 15).Value = item.TotalDeductions;
             ws.Cell(rowIdx, 16).Value = item.NetSalary;
             ws.Cell(rowIdx, 16).Style.Font.Bold = true;
+
+            foreach (int moneyCol in new[] { 4, 11, 12, 13, 14, 15, 16 })
+                ws.Cell(rowIdx, moneyCol).Style.NumberFormat.Format = "#,##0";
+
             rowIdx++;
         }
 

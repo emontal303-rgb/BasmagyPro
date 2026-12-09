@@ -117,7 +117,7 @@ public class PayrollViewModel : ViewModelBase, IDisposable
 
     public string SelectedArchiveSummaryText => SelectedArchiveBatch == null
         ? "اختر فترة من القائمة لعرض كشف الرواتب المصروف"
-        : $"{SelectedArchiveBatch.PeriodTitle}  ({SelectedArchiveBatch.DateRangeLabel}) — {SelectedArchiveBatch.EmployeesCount} موظف — الصافي: {SelectedArchiveBatch.TotalNetPayroll:N2}";
+        : $"{SelectedArchiveBatch.PeriodTitle}  ({SelectedArchiveBatch.DateRangeLabel}) — {SelectedArchiveBatch.EmployeesCount} موظف — الصافي: {SelectedArchiveBatch.TotalNetPayroll:N0}";
 
     private DateTime _fromDate = new(DateTime.Today.Year, DateTime.Today.Month, 1);
     public DateTime FromDate { get => _fromDate; set => SetProperty(ref _fromDate, value); }
@@ -353,7 +353,7 @@ public class PayrollViewModel : ViewModelBase, IDisposable
         TotalDeductions = PayrollRows.Sum(r => r.TotalDeductions);
         TotalOvertime = PayrollRows.Sum(r => r.OvertimeAmount);
 
-        _setStatus($"تم حساب كشف الرواتب لعدد {PayrollRows.Count} موظف — الصافي الإجمالي: {TotalNetPayroll:N2}");
+        _setStatus($"تم حساب كشف الرواتب لعدد {PayrollRows.Count} موظف — الصافي الإجمالي: {TotalNetPayroll:N0}");
     }
 
     private void ExportExcel()
@@ -521,7 +521,7 @@ public class PayrollViewModel : ViewModelBase, IDisposable
             $"هل تريد تأكيد صرف الرواتب وإغلاق الفترة؟\n\n" +
             $"• الفترة: {title} ({from:yyyy-MM-dd} إلى {to:yyyy-MM-dd})\n" +
             $"• عدد الموظفين: {PayrollRows.Count}\n" +
-            $"• إجمالي صافي الرواتب: {TotalNetPayroll:N2}\n\n" +
+            $"• إجمالي صافي الرواتب: {TotalNetPayroll:N0}\n\n" +
             $"سيتم ترحيل الكشف إلى الأرشيف وتنزيل أقساط السُلف المستحقة من أرصدة الموظفين.",
             "تأكيد صرف الرواتب وإغلاق الفترة"))
         {
@@ -600,7 +600,7 @@ public class PayrollViewModel : ViewModelBase, IDisposable
             {
                 Username = _auth.CurrentUsername,
                 Action = "صرف الرواتب وإغلاق الفترة",
-                Details = $"{title} ({from:yyyy-MM-dd} - {to:yyyy-MM-dd}) — {PayrollRows.Count} موظف — صافي {TotalNetPayroll:N2}"
+                Details = $"{title} ({from:yyyy-MM-dd} - {to:yyyy-MM-dd}) — {PayrollRows.Count} موظف — صافي {TotalNetPayroll:N0}"
             });
 
             db.SaveChanges();
@@ -803,16 +803,16 @@ public class PayrollViewModel : ViewModelBase, IDisposable
                 r.DeviceUserId.ToString(),
                 r.ArabicName,
                 r.Department,
-                $"{r.BaseSalary:N2}",
+                $"{r.BaseSalary:N0}",
                 r.PresentDays.ToString(),
                 r.AbsentDays.ToString(),
                 r.LeaveDays.ToString(),
-                $"{r.OvertimeAmount:N2}",
-                $"{r.BonusAmount:N2}",
-                $"{r.AdvancesAmount:N2}",
-                $"{r.PenaltiesAmount:N2}",
-                $"{r.TotalDeductions:N2}",
-                $"{r.NetSalary:N2}"
+                $"{r.OvertimeAmount:N0}",
+                $"{r.BonusAmount:N0}",
+                $"{r.AdvancesAmount:N0}",
+                $"{r.PenaltiesAmount:N0}",
+                $"{r.TotalDeductions:N0}",
+                $"{r.NetSalary:N0}"
             };
             for (int c = 0; c < cells.Length; c++)
             {
@@ -836,16 +836,16 @@ public class PayrollViewModel : ViewModelBase, IDisposable
             "",
             $"الإجمالي ({rows.Count})",
             "",
-            $"{rows.Sum(x => x.BaseSalary):N2}",
+            $"{rows.Sum(x => x.BaseSalary):N0}",
             "",
             "",
             "",
-            $"{totalOvertime:N2}",
-            $"{rows.Sum(x => x.BonusAmount):N2}",
-            $"{rows.Sum(x => x.AdvancesAmount):N2}",
-            $"{rows.Sum(x => x.PenaltiesAmount):N2}",
-            $"{totalDeductions:N2}",
-            $"{totalNetPayroll:N2}"
+            $"{totalOvertime:N0}",
+            $"{rows.Sum(x => x.BonusAmount):N0}",
+            $"{rows.Sum(x => x.AdvancesAmount):N0}",
+            $"{rows.Sum(x => x.PenaltiesAmount):N0}",
+            $"{totalDeductions:N0}",
+            $"{totalNetPayroll:N0}"
         };
         foreach (var val in totals)
         {
