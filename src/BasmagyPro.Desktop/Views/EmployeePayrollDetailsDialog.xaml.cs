@@ -157,13 +157,107 @@ public partial class EmployeePayrollDetailsDialog : Window
 
     private FlowDocument BuildPrintDocument(double contentWidth)
     {
+        var doc = PrintDocumentHelper.CreateBaseDocument(13.5);
+        AppendEmployeeDetailsBlocks(
+            doc.Blocks,
+            contentWidth,
+            _summary,
+            _fromDate,
+            _toDate,
+            _companyName,
+            _logoPath,
+            _shiftSummary,
+            _attendanceRows,
+            _adjustmentRows,
+            _leaveRows);
+        return doc;
+    }
+
+    public static void AppendEmployeeDetailsBlocks(
+        BlockCollection targetBlocks,
+        double contentWidth,
+        PayrollSummaryDto summary,
+        DateOnly fromDate,
+        DateOnly toDate,
+        string companyName,
+        string? logoPath,
+        string shiftSummary,
+        IEnumerable<DailyAttendance> attendanceRecords,
+        IEnumerable<SalaryAdjustment> adjustments,
+        IEnumerable<LeaveRecord> leaves)
+    {
+        var attRows = attendanceRecords
+            .OrderBy(a => a.WorkDate)
+            .Select(a => new AttendanceDetailRow
+            {
+                WorkDateDisplay = a.WorkDate.ToString("yyyy-MM-dd"),
+                DayNameArabic = GetArabicDayName(a.WorkDate.DayOfWeek),
+                CheckInDisplay = a.CheckIn?.ToString("HH:mm") ?? "-",
+                CheckOutDisplay = a.CheckOut?.ToString("HH:mm") ?? "-",
+                WorkedDisplay = $"{a.WorkedMinutes / 60:D2}:{a.WorkedMinutes % 60:D2}",
+                LateMinutes = a.LateMinutes,
+                EarlyLeaveMinutes = a.EarlyLeaveMinutes,
+                OvertimeMinutes = a.OvertimeMinutes,
+                Status = a.Status,
+                StatusArabic = StatusToArabic(a.Status),
+                Notes = a.EditReason ?? ""
+            })
+            .ToList();
+
+        var adjRows = adjustments
+            .OrderBy(a => a.Date)
+            .Select(a => new AdjustmentDetailRow
+            {
+                DateDisplay = a.Date.ToString("yyyy-MM-dd"),
+                TypeArabic = AdjustmentTypeToArabic(a.Type),
+                Amount = a.Amount,
+                Notes = a.Notes
+            })
+            .ToList();
+
+        var lvRows = leaves
+            .OrderBy(l => l.Date)
+            .Select(l => new LeaveDetailRow
+            {
+                DateDisplay = l.Date.ToString("yyyy-MM-dd"),
+                TypeArabic = LeaveTypeToArabic(l.Type),
+                PermissionMinutes = l.PermissionMinutes,
+                Notes = l.Notes
+            })
+            .ToList();
+
+        AppendEmployeeDetailsBlocks(
+            targetBlocks,
+            contentWidth,
+            summary,
+            fromDate,
+            toDate,
+            companyName,
+            logoPath,
+            shiftSummary,
+            attRows,
+            adjRows,
+            lvRows);
+    }
+
+    private static void AppendEmployeeDetailsBlocks(
+        BlockCollection targetBlocks,
+        double contentWidth,
+        PayrollSummaryDto _summary,
+        DateOnly _fromDate,
+        DateOnly _toDate,
+        string _companyName,
+        string? _logoPath,
+        string _shiftSummary,
+        List<AttendanceDetailRow> _attendanceRows,
+        List<AdjustmentDetailRow> _adjustmentRows,
+        List<LeaveDetailRow> _leaveRows)
+    {
         var blackBrush = PrintDocumentHelper.BlackBrush;
         var whiteBrush = PrintDocumentHelper.WhiteBrush;
         var zebraBgBrush = PrintDocumentHelper.AltRowBrush;
         var summaryBgBrush = PrintDocumentHelper.SummaryBgBrush;
         double safeWidth = Math.Max(220, contentWidth - 4.0);
-
-        var doc = PrintDocumentHelper.CreateBaseDocument(13.5);
 
         // 1. ترويسة الشركة والبيان المختصر بالمنتصف
         var subtitle = $"بيان تفاصيل الراتب عن الفترة:   {PrintDocumentHelper.FormatArabicPeriodRange(_fromDate, _toDate)}";
@@ -172,9 +266,9 @@ public partial class EmployeePayrollDetailsDialog : Window
         {
             var logoPara = new Paragraph { TextAlignment = PrintDocumentHelper.CenterAlign, Margin = new Thickness(0, 0, 0, 4) };
             logoPara.Inlines.Add(new InlineUIContainer(new Image { Source = grayLogo, Height = 46, Stretch = Stretch.Uniform }));
-            doc.Blocks.Add(logoPara);
+            targetBlocks.Add(logoPara);
         }
-        doc.Blocks.Add(PrintDocumentHelper.CreateCenteredReportHeader(_companyName, subtitle));
+        targetBlocks.Add(PrintDocumentHelper.CreateCenteredReportHeader(_companyName, subtitle));
 
         // 2. بطاقة بيانات الموظف (تبدأ من اليمين بسمترية كاملة مع الجداول)
         var dept = string.IsNullOrWhiteSpace(_summary.Department) ? "غير محدد" : _summary.Department;
@@ -201,7 +295,7 @@ public partial class EmployeePayrollDetailsDialog : Window
         infoRow.Cells.Add(new TableCell(infoPara) { Padding = new Thickness(12, 8, 12, 8) });
         infoRg.Rows.Add(infoRow);
         infoTable.RowGroups.Add(infoRg);
-        doc.Blocks.Add(infoTable);
+        targetBlocks.Add(infoTable);
 
         // 3. جدول الملخص المالي وإحصائيات الحضور (النصوص تبدأ من اليمين والقيم بالمنتصف)
         var summaryTable = new Table { CellSpacing = 0, BorderBrush = blackBrush, BorderThickness = new Thickness(1.2), Margin = new Thickness(0, 0, 0, 12), FontSize = 13.5 };
@@ -242,7 +336,7 @@ public partial class EmployeePayrollDetailsDialog : Window
         AddSummaryPair("إجمالي ساعات العمل الفعلية", $"{_summary.TotalWorkedMinutes / 60:D2}:{_summary.TotalWorkedMinutes % 60:D2} ساعة", "خصم التأخير والغياب والبصمة", $"{attendanceDeductions:N0}", true);
         AddSummaryPair("إجمالي المستحقات", $"{_summary.BaseSalary + _summary.OvertimeAmount + _summary.BonusAmount:N0}", "السُلف والجزاءات", loansPenaltiesLabel);
         summaryTable.RowGroups.Add(sBodyGroup);
-        doc.Blocks.Add(summaryTable);
+        targetBlocks.Add(summaryTable);
 
         // 4. مربع صافي الراتب المستحق (متماثل الإطار مع الجدول)
         var netTable = new Table { CellSpacing = 0, Background = summaryBgBrush, BorderBrush = blackBrush, BorderThickness = new Thickness(1.6), Margin = new Thickness(0, 0, 0, 14) };
@@ -255,10 +349,10 @@ public partial class EmployeePayrollDetailsDialog : Window
         netRow.Cells.Add(new TableCell(new Paragraph(new Run($"{_summary.NetSalary:N0}") { FontWeight = FontWeights.Bold, FontSize = 20, Foreground = blackBrush }) { Margin = new Thickness(0), TextAlignment = PrintDocumentHelper.CenterAlign }) { Padding = new Thickness(14, 9, 14, 9), BorderBrush = blackBrush, BorderThickness = new Thickness(1.2, 0, 0, 0) });
         netRg.Rows.Add(netRow);
         netTable.RowGroups.Add(netRg);
-        doc.Blocks.Add(netTable);
+        targetBlocks.Add(netTable);
 
         // 5. جدول تفاصيل الحضور والانصراف اليومية (مع إخفاء عمود الملاحظات تلقائياً إذا كان فارغاً)
-        doc.Blocks.Add(new Paragraph(new Run("تفاصيل الحضور والانصراف اليومية") { FontSize = 15, FontWeight = FontWeights.Bold, Foreground = blackBrush }) { Margin = new Thickness(0, 2, 0, 6), TextAlignment = PrintDocumentHelper.RtlRightAlign });
+        targetBlocks.Add(new Paragraph(new Run("تفاصيل الحضور والانصراف اليومية") { FontSize = 15, FontWeight = FontWeights.Bold, Foreground = blackBrush }) { Margin = new Thickness(0, 2, 0, 6), TextAlignment = PrintDocumentHelper.RtlRightAlign });
 
         bool hasAttNotes = _attendanceRows.Any(r => !string.IsNullOrWhiteSpace(r.Notes));
         var attCols = new List<(string Header, double Weight, TextAlignment Align, Func<AttendanceDetailRow, (string Text, bool Bold)> Selector)>
@@ -299,12 +393,12 @@ public partial class EmployeePayrollDetailsDialog : Window
             attBody.Rows.Add(tr);
         }
         attTable.RowGroups.Add(attBody);
-        doc.Blocks.Add(attTable);
+        targetBlocks.Add(attTable);
 
         // 6. التسويات والإجازات (إن وجدت) مع إخفاء عمود الملاحظات إذا كان فارغاً
         if (_adjustmentRows.Count > 0)
         {
-            doc.Blocks.Add(new Paragraph(new Run("المكافآت والسُلف والجزاءات") { FontSize = 14.5, FontWeight = FontWeights.Bold, Foreground = blackBrush }) { Margin = new Thickness(0, 12, 0, 5), TextAlignment = PrintDocumentHelper.RtlRightAlign });
+            targetBlocks.Add(new Paragraph(new Run("المكافآت والسُلف والجزاءات") { FontSize = 14.5, FontWeight = FontWeights.Bold, Foreground = blackBrush }) { Margin = new Thickness(0, 12, 0, 5), TextAlignment = PrintDocumentHelper.RtlRightAlign });
             bool hasAdjNotes = _adjustmentRows.Any(a => !string.IsNullOrWhiteSpace(a.Notes));
             var adjWeights = hasAdjNotes ? new[] { 1.1, 1.1, 1.0, 2.4 } : new[] { 1.2, 1.3, 1.1 };
             var adjHeaders = hasAdjNotes ? new[] { "التاريخ", "النوع", "المبلغ", "ملاحظات" } : new[] { "التاريخ", "النوع", "المبلغ" };
@@ -332,12 +426,12 @@ public partial class EmployeePayrollDetailsDialog : Window
                 adjBody.Rows.Add(tr);
             }
             adjTable.RowGroups.Add(adjBody);
-            doc.Blocks.Add(adjTable);
+            targetBlocks.Add(adjTable);
         }
 
         if (_leaveRows.Count > 0)
         {
-            doc.Blocks.Add(new Paragraph(new Run("الإجازات والأذونات") { FontSize = 14.5, FontWeight = FontWeights.Bold, Foreground = blackBrush }) { Margin = new Thickness(0, 12, 0, 5), TextAlignment = PrintDocumentHelper.RtlRightAlign });
+            targetBlocks.Add(new Paragraph(new Run("الإجازات والأذونات") { FontSize = 14.5, FontWeight = FontWeights.Bold, Foreground = blackBrush }) { Margin = new Thickness(0, 12, 0, 5), TextAlignment = PrintDocumentHelper.RtlRightAlign });
             bool hasLeaveNotes = _leaveRows.Any(l => !string.IsNullOrWhiteSpace(l.Notes));
             var lvWeights = hasLeaveNotes ? new[] { 1.1, 1.3, 1.0, 2.2 } : new[] { 1.2, 1.4, 1.0 };
             var lvHeaders = hasLeaveNotes ? new[] { "التاريخ", "النوع", "دقائق الإذن", "ملاحظات" } : new[] { "التاريخ", "النوع", "دقائق الإذن" };
@@ -365,7 +459,7 @@ public partial class EmployeePayrollDetailsDialog : Window
                 lvBody.Rows.Add(tr);
             }
             lvTable.RowGroups.Add(lvBody);
-            doc.Blocks.Add(lvTable);
+            targetBlocks.Add(lvTable);
         }
 
         // 7. تذييل التوقيعات (يمين ويسار بشكل متوازن)
@@ -378,9 +472,7 @@ public partial class EmployeePayrollDetailsDialog : Window
         signRow.Cells.Add(new TableCell(new Paragraph(new Run("اعتماد الإدارة / الموارد البشرية: ....................................") { FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = blackBrush }) { Margin = new Thickness(0), TextAlignment = PrintDocumentHelper.RtlLeftAlign }));
         signRg.Rows.Add(signRow);
         signTable.RowGroups.Add(signRg);
-        doc.Blocks.Add(signTable);
-
-        return doc;
+        targetBlocks.Add(signTable);
     }
 
     private static string GetArabicDayName(DayOfWeek day) => day switch

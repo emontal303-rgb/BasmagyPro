@@ -157,7 +157,7 @@ public class MainViewModel : ViewModelBase, IDisposable
         _shiftsVm = new ShiftsAndPoliciesViewModel(_dbFactory, _auth, setStatus, OnShiftChanged, OnPolicyChanged);
         _attendanceVm = new AttendanceViewModel(_dbFactory, attendanceEngine, excelService, pdfService, _auth, setStatus);
         _payrollVm = new PayrollViewModel(_dbFactory, payrollEngine, excelService, pdfService, _auth, setStatus, CalculateAttendanceForRange, () => _attendanceVm.LoadData());
-        _settingsVm = new SettingsAndBackupViewModel(_dbFactory, _backup, cacheService, _auth, setStatus, OpenSwitchUserDialog, OnFactoryReset, OnDatabaseRestored, scale => UiScale = scale);
+        _settingsVm = new SettingsAndBackupViewModel(_dbFactory, _backup, cacheService, _auth, setStatus, OpenSwitchUserDialog, OnFactoryReset, OnDatabaseRestored, scale => UiScale = scale, () => _payrollVm.RefreshThursdayReminder());
 
         using (var db = _dbFactory.CreateDbContext())
         {
@@ -187,6 +187,12 @@ public class MainViewModel : ViewModelBase, IDisposable
     private void OnAuthStateChanged() => OnPropertyChanged(nameof(CurrentUserText));
 
     private void OnUsbTimerTick(object? sender, EventArgs e) => _ = CheckUsbDrivesAsync();
+
+    public (bool ShouldRemind, int PendingCount, DateOnly WeekFrom, DateOnly WeekTo) CheckPendingWeeklyPayroll()
+    {
+        using var db = _dbFactory.CreateDbContext();
+        return PayrollViewModel.CheckPendingWeeklyPayroll(db);
+    }
 
     public void Dispose()
     {

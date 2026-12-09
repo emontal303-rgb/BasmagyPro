@@ -9,18 +9,38 @@
 
         <TextBlock Grid.Row="0" Text="الرواتب والتقارير" FontSize="22" FontWeight="Bold" Foreground="{StaticResource TextDark}" Margin="0,0,0,12"/>
 
-        <TabControl Grid.Row="1" Background="Transparent" BorderThickness="0">
+        <TabControl Grid.Row="1" SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}" Background="Transparent" BorderThickness="0">
             <!-- التبويب 1: احتساب وصرف الرواتب -->
             <TabItem Header="احتساب وصرف الرواتب" Padding="14,7" FontSize="13" FontWeight="SemiBold">
                 <Grid Margin="0,10,0,0">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
 
+                    <!-- تذكير يوم الخميس للرواتب الأسبوعية المستحقة -->
+                    <Border Grid.Row="0" Visibility="{Binding HasThursdayReminder, Converter={StaticResource BoolToVisibilityConverter}}"
+                            Background="#FFF7ED" BorderBrush="#FDBA74" BorderThickness="1" CornerRadius="10" Padding="12,8" Margin="0,0,0,10">
+                        <DockPanel LastChildFill="True">
+                            <Button DockPanel.Dock="Right" Command="{Binding ThisWeekCommand}"
+                                    Style="{StaticResource WarningButtonStyle}" MinHeight="30" Padding="12,3" FontSize="12" Margin="10,0,0,0">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE823;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                    <TextBlock Text="تحديد الأسبوع وحسابه" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE7BA;" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="#EA580C" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <TextBlock Text="{Binding ThursdayReminderMessage}" FontSize="12.5" FontWeight="Bold" Foreground="#C2410C" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
                     <!-- شريط التحكم والفلترة المقسّم -->
-                    <Border Grid.Row="0" Style="{StaticResource CardBorderStyle}" Padding="16,14" Margin="0,0,0,14">
+                    <Border Grid.Row="1" Style="{StaticResource CardBorderStyle}" Padding="16,14" Margin="0,0,0,14">
             <StackPanel>
                 <!-- الصف العلوي: الفلاتر على اليمين وعنوان الكشف على اليسار -->
                 <DockPanel LastChildFill="False">
@@ -104,11 +124,18 @@
                             </StackPanel>
                         </Button>
                         <Border Width="1" Height="22" Background="#CBD5E1" Margin="4,0,12,0" VerticalAlignment="Center"/>
-                        <Button Command="{Binding PrintPayrollCommand}" Style="{StaticResource PrimaryButtonStyle}" MinHeight="38" Padding="16,6"
+                        <Button Command="{Binding PrintPayrollCommand}" Style="{StaticResource PrimaryButtonStyle}" MinHeight="38" Padding="16,6" Margin="0,0,8,0"
                                 ToolTip="طباعة كشف الرواتب الإجمالي الظاهر في الجدول">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="&#xE749;" FontFamily="Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,0,6,0"/>
                                 <TextBlock Text="طباعة" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Command="{Binding PrintAllDetailsCommand}" Style="{StaticResource SecondaryButtonStyle}" MinHeight="38" Padding="14,6"
+                                ToolTip="معاينة وطباعة التقرير المفصل (مفردات المرتب والحضور) لجميع الموظفين في القائمة بالتتابع">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE749;" FontFamily="Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBlock Text="طباعة تفاصيل الكل" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
                     </StackPanel>
@@ -117,7 +144,7 @@
         </Border>
 
         <!-- بطاقات الإجمالي -->
-        <UniformGrid Grid.Row="1" Columns="3" Margin="0,0,0,14">
+        <UniformGrid Grid.Row="2" Columns="3" Margin="0,0,0,14">
             <Border Style="{StaticResource CardBorderStyle}" Padding="16" Margin="0,0,12,0">
                 <DockPanel>
                     <Border Background="#EFF6FF" CornerRadius="10" Width="44" Height="44" DockPanel.Dock="Right" VerticalAlignment="Center">
@@ -155,8 +182,26 @@
             </Border>
         </UniformGrid>
 
+        <!-- تنبيه الفترات المصروفة والمؤرشفة مسبقاً -->
+        <Border Grid.Row="3" Visibility="{Binding HasArchivedExclusions, Converter={StaticResource BoolToVisibilityConverter}}"
+                Background="#FFFBEB" BorderBrush="#FCD34D" BorderThickness="1" CornerRadius="10" Padding="12,8" Margin="0,0,0,12">
+            <DockPanel LastChildFill="True">
+                <Button DockPanel.Dock="Right" Command="{Binding GoToArchiveTabCommand}"
+                        Style="{StaticResource SecondaryButtonStyle}" MinHeight="30" Padding="12,3" FontSize="12" Margin="10,0,0,0">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE8A7;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                        <TextBlock Text="الانتقال للأرشيف" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="&#xE946;" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="#B45309" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <TextBlock Text="{Binding ArchivedExclusionMessage}" FontSize="12.5" FontWeight="SemiBold" Foreground="#92400E" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
         <!-- كشف الرواتب الإجمالي -->
-        <Border Grid.Row="2" Style="{StaticResource CardBorderStyle}" Padding="14">
+        <Border Grid.Row="4" Style="{StaticResource CardBorderStyle}" Padding="14">
             <DataGrid ItemsSource="{Binding PayrollRows}" SelectedItem="{Binding SelectedPayrollRow}"
                       AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False">
                 <DataGrid.Columns>
@@ -220,7 +265,16 @@
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
-                            <TextBlock Text="الفترات المصروفة والمغلقة" FontSize="14" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}" Margin="0,0,0,8"/>
+                            <DockPanel Grid.Row="0" Margin="0,0,0,8" LastChildFill="False">
+                                <TextBlock DockPanel.Dock="Left" Text="الفترات المصروفة والمغلقة" FontSize="14" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}" VerticalAlignment="Center"/>
+                                <Button DockPanel.Dock="Right" Command="{Binding DeleteArchiveBatchCommand}" Style="{StaticResource DangerButtonStyle}" MinHeight="30" Padding="12,3" FontSize="12"
+                                        ToolTip="حذف الفترة المحددة من الأرشيف">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="&#xE74D;" FontFamily="Segoe MDL2 Assets" FontSize="12.5" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                        <TextBlock Text="حذف الفترة" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
+                            </DockPanel>
                             <DataGrid Grid.Row="1" ItemsSource="{Binding ArchiveBatches}" SelectedItem="{Binding SelectedArchiveBatch}"
                                       AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False">
                                 <DataGrid.Columns>
@@ -233,6 +287,22 @@
                                     <DataGridTextColumn Header="إجمالي الصافي" Binding="{Binding TotalNetPayroll, StringFormat=N0}" Width="0.95*"/>
                                     <DataGridTextColumn Header="تاريخ الإغلاق" Binding="{Binding ClosedAt, StringFormat=yyyy-MM-dd HH:mm}" Width="1.1*"/>
                                     <DataGridTextColumn Header="بواسطة" Binding="{Binding ClosedBy}" Width="0.8*"/>
+                                    <DataGridTemplateColumn Header="حذف" Width="76">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <Button Command="{Binding DataContext.DeleteArchiveBatchCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                                        CommandParameter="{Binding}"
+                                                        Style="{StaticResource DangerButtonStyle}"
+                                                        MinHeight="25" Padding="8,2" FontSize="11.5"
+                                                        ToolTip="حذف هذه الفترة من الأرشيف">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="&#xE74D;" FontFamily="Segoe MDL2 Assets" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                                        <TextBlock Text="حذف" VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                </Button>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
                                 </DataGrid.Columns>
                             </DataGrid>
                         </Grid>
@@ -262,10 +332,17 @@
                                             <TextBlock Text="تصدير PDF" VerticalAlignment="Center"/>
                                         </StackPanel>
                                     </Button>
-                                    <Button Command="{Binding PrintArchiveBatchCommand}" Style="{StaticResource PrimaryButtonStyle}" MinHeight="34" Padding="14,4">
+                                    <Button Command="{Binding PrintArchiveBatchCommand}" Style="{StaticResource PrimaryButtonStyle}" MinHeight="34" Padding="14,4" Margin="0,0,8,0">
                                         <StackPanel Orientation="Horizontal">
                                             <TextBlock Text="&#xE749;" FontFamily="Segoe MDL2 Assets" FontSize="13" VerticalAlignment="Center" Margin="0,0,5,0"/>
                                             <TextBlock Text="طباعة الأرشيف" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Command="{Binding PrintArchiveAllDetailsCommand}" Style="{StaticResource SecondaryButtonStyle}" MinHeight="34" Padding="14,4"
+                                            ToolTip="معاينة وطباعة التقرير المفصل (مفردات المرتب والحضور) لجميع الموظفين في هذه الفترة المؤرشفة بالتتابع">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE749;" FontFamily="Segoe MDL2 Assets" FontSize="13" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                            <TextBlock Text="طباعة تفاصيل الكل" VerticalAlignment="Center"/>
                                         </StackPanel>
                                     </Button>
                                 </StackPanel>

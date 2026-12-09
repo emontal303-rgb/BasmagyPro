@@ -99,6 +99,10 @@
                                 </DockPanel>
                             </Border>
 
+                            <CheckBox IsChecked="{Binding EnableWeeklyPayrollReminder}" IsEnabled="{Binding IsAdmin}"
+                                      Margin="0,0,0,16" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource PrimaryNavy}"
+                                      Content="تفعيل تذكير صرف الرواتب الأسبوعية (يوم الخميس وعند إغلاق البرنامج)"/>
+
                             <Button Content="حفظ إعدادات الشركة" Command="{Binding SaveSettingsCommand}" IsEnabled="{Binding IsAdmin}"
                                     Style="{StaticResource SuccessButtonStyle}" HorizontalAlignment="Left" Padding="20,6"/>
                         </StackPanel>

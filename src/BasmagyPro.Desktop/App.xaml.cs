@@ -167,6 +167,7 @@ public partial class App : System.Windows.Application
         TryAddColumn(db, "Employees", "CalculationMethod", "INTEGER NOT NULL DEFAULT 1");
         TryAddColumn(db, "Employees", "WorkingDaysPerPeriod", "INTEGER NOT NULL DEFAULT 26");
         TryAddColumn(db, "CompanySettings", "UiScale", "REAL NOT NULL DEFAULT 1.0");
+        TryAddColumn(db, "CompanySettings", "EnableWeeklyPayrollReminder", "INTEGER NOT NULL DEFAULT 1");
         TryAddColumn(db, "SalaryAdjustments", "RepaymentMode", "INTEGER NOT NULL DEFAULT 1");
         TryAddColumn(db, "SalaryAdjustments", "InstallmentPeriod", "INTEGER NOT NULL DEFAULT 2");
         TryAddColumn(db, "SalaryAdjustments", "InstallmentsCount", "INTEGER NOT NULL DEFAULT 1");

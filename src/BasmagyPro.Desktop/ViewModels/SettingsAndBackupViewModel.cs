@@ -33,6 +33,7 @@ public class SettingsAndBackupViewModel : ViewModelBase, IDisposable
     private readonly Action? _onFactoryReset;
     private readonly Action? _onDatabaseRestored;
     private readonly Action<double>? _onUiScaleChanged;
+    private readonly Action? _onWeeklyReminderChanged;
     private readonly GitHubUpdateService _updateService = new();
     private readonly LicenseService _licenseService = new();
     private UpdateCheckResult? _latestUpdateResult;
@@ -60,6 +61,9 @@ public class SettingsAndBackupViewModel : ViewModelBase, IDisposable
 
     private bool _autoBackupOnExit = true;
     public bool AutoBackupOnExit { get => _autoBackupOnExit; set => SetProperty(ref _autoBackupOnExit, value); }
+
+    private bool _enableWeeklyPayrollReminder = true;
+    public bool EnableWeeklyPayrollReminder { get => _enableWeeklyPayrollReminder; set => SetProperty(ref _enableWeeklyPayrollReminder, value); }
 
     private int _maxBackupsToKeep = 10;
     public int MaxBackupsToKeep { get => _maxBackupsToKeep; set => SetProperty(ref _maxBackupsToKeep, value); }
@@ -171,7 +175,8 @@ public class SettingsAndBackupViewModel : ViewModelBase, IDisposable
         Action requestSwitchUser,
         Action? onFactoryReset = null,
         Action? onDatabaseRestored = null,
-        Action<double>? onUiScaleChanged = null)
+        Action<double>? onUiScaleChanged = null,
+        Action? onWeeklyReminderChanged = null)
     {
         _dbFactory = dbFactory;
         _backupService = backupService;
@@ -182,6 +187,7 @@ public class SettingsAndBackupViewModel : ViewModelBase, IDisposable
         _onFactoryReset = onFactoryReset;
         _onDatabaseRestored = onDatabaseRestored;
         _onUiScaleChanged = onUiScaleChanged;
+        _onWeeklyReminderChanged = onWeeklyReminderChanged;
 
         _auth.AuthStateChanged += OnAuthStateChanged;
 
@@ -233,6 +239,7 @@ public class SettingsAndBackupViewModel : ViewModelBase, IDisposable
                 LogoPath = settings.LogoPath ?? string.Empty;
                 BackupFolderPath = string.IsNullOrWhiteSpace(settings.BackupFolderPath) ? AppPaths.BackupsFolder : settings.BackupFolderPath;
                 AutoBackupOnExit = settings.AutoBackupOnExit;
+                EnableWeeklyPayrollReminder = settings.EnableWeeklyPayrollReminder;
                 MaxBackupsToKeep = settings.MaxBackupsToKeep;
                 _zoomIndex = FindNearestZoomIndex(settings.UiScale);
                 NotifyZoomProperties();
@@ -528,8 +535,10 @@ public class SettingsAndBackupViewModel : ViewModelBase, IDisposable
 
         settings.CompanyName = string.IsNullOrWhiteSpace(CompanyName) ? "شركتي" : CompanyName.Trim();
         settings.LogoPath = string.IsNullOrWhiteSpace(LogoPath) ? null : LogoPath.Trim();
+        settings.EnableWeeklyPayrollReminder = EnableWeeklyPayrollReminder;
 
         db.SaveChanges();
+        _onWeeklyReminderChanged?.Invoke();
         _setStatus("تم حفظ إعدادات الشركة بنجاح.");
     }
 

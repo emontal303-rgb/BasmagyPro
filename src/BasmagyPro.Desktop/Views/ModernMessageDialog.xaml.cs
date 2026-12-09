@@ -14,11 +14,16 @@ public enum DialogTone
 
 public partial class ModernMessageDialog : Window
 {
-    public ModernMessageDialog(string title, string message, DialogTone tone, bool isConfirmation)
+    public ModernMessageDialog(string title, string message, DialogTone tone, bool isConfirmation, string? warningNote = null)
     {
         InitializeComponent();
         TitleText.Text = title;
         MessageText.Text = message;
+        if (!string.IsNullOrWhiteSpace(warningNote))
+        {
+            WarningNoteText.Text = warningNote;
+            WarningNoteText.Visibility = Visibility.Visible;
+        }
 
         switch (tone)
         {

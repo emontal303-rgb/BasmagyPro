@@ -100,6 +100,39 @@ public class PayrollViewModel : ViewModelBase, IDisposable
         set => SetProperty(ref _selectedPayrollRow, value);
     }
 
+    private int _selectedTabIndex;
+    public int SelectedTabIndex
+    {
+        get => _selectedTabIndex;
+        set => SetProperty(ref _selectedTabIndex, value);
+    }
+
+    private string _archivedExclusionMessage = string.Empty;
+    public string ArchivedExclusionMessage
+    {
+        get => _archivedExclusionMessage;
+        set
+        {
+            if (SetProperty(ref _archivedExclusionMessage, value))
+                OnPropertyChanged(nameof(HasArchivedExclusions));
+        }
+    }
+
+    public bool HasArchivedExclusions => !string.IsNullOrEmpty(ArchivedExclusionMessage);
+
+    private string _thursdayReminderMessage = string.Empty;
+    public string ThursdayReminderMessage
+    {
+        get => _thursdayReminderMessage;
+        set
+        {
+            if (SetProperty(ref _thursdayReminderMessage, value))
+                OnPropertyChanged(nameof(HasThursdayReminder));
+        }
+    }
+
+    public bool HasThursdayReminder => !string.IsNullOrEmpty(ThursdayReminderMessage);
+
     private PayrollArchiveBatchDisplay? _selectedArchiveBatch;
     public PayrollArchiveBatchDisplay? SelectedArchiveBatch
     {
@@ -146,10 +179,14 @@ public class PayrollViewModel : ViewModelBase, IDisposable
     public ICommand ExportPdfCommand { get; }
     public ICommand ExportPayslipPdfCommand { get; }
     public ICommand PrintPayrollCommand { get; }
+    public ICommand PrintAllDetailsCommand { get; }
     public ICommand ShowEmployeeDetailsCommand { get; }
     public ICommand CloseAndDisbursePayrollCommand { get; }
     public ICommand PrintArchiveBatchCommand { get; }
+    public ICommand PrintArchiveAllDetailsCommand { get; }
+    public ICommand DeleteArchiveBatchCommand { get; }
     public ICommand ExportArchivePdfCommand { get; }
+    public ICommand GoToArchiveTabCommand { get; }
     public ICommand ExportArchiveExcelCommand { get; }
     public ICommand ShowArchiveEmployeeDetailsCommand { get; }
 
@@ -182,10 +219,14 @@ public class PayrollViewModel : ViewModelBase, IDisposable
         ExportPdfCommand = new RelayCommand(_ => ExportPdf(), _ => PayrollRows.Count > 0);
         ExportPayslipPdfCommand = new RelayCommand(_ => ExportPayslipPdf(), _ => SelectedPayrollRow != null);
         PrintPayrollCommand = new RelayCommand(_ => PrintPayroll(), _ => PayrollRows.Count > 0);
+        PrintAllDetailsCommand = new RelayCommand(_ => PrintAllDetails(), _ => PayrollRows.Count > 0);
         ShowEmployeeDetailsCommand = new RelayCommand(p => { if (p is PayrollSummaryDto row) ShowEmployeeDetails(row); });
         CloseAndDisbursePayrollCommand = new RelayCommand(_ => CloseAndDisbursePayroll(), _ => PayrollRows.Count > 0);
         PrintArchiveBatchCommand = new RelayCommand(_ => PrintArchiveBatch(), _ => SelectedArchiveBatch != null && ArchiveRows.Count > 0);
+        PrintArchiveAllDetailsCommand = new RelayCommand(_ => PrintArchiveAllDetails(), _ => SelectedArchiveBatch != null && ArchiveRows.Count > 0);
+        DeleteArchiveBatchCommand = new RelayCommand(p => DeleteArchiveBatch(p as PayrollArchiveBatchDisplay ?? SelectedArchiveBatch), p => (p as PayrollArchiveBatchDisplay ?? SelectedArchiveBatch) != null);
         ExportArchivePdfCommand = new RelayCommand(_ => ExportArchivePdf(), _ => SelectedArchiveBatch != null && ArchiveRows.Count > 0);
+        GoToArchiveTabCommand = new RelayCommand(_ => SelectedTabIndex = 1);
         ExportArchiveExcelCommand = new RelayCommand(_ => ExportArchiveExcel(), _ => SelectedArchiveBatch != null && ArchiveRows.Count > 0);
         ShowArchiveEmployeeDetailsCommand = new RelayCommand(p => { if (p is PayrollSummaryDto row && SelectedArchiveBatch != null) ShowEmployeeDetailsForRange(row, SelectedArchiveBatch.Batch.FromDate, SelectedArchiveBatch.Batch.ToDate, SelectedArchiveBatch.PeriodTitle); });
 
@@ -211,6 +252,56 @@ public class PayrollViewModel : ViewModelBase, IDisposable
     public void LoadData()
     {
         LoadArchiveBatches();
+        RefreshThursdayReminder();
+    }
+
+    public void RefreshThursdayReminder()
+    {
+        if (DateTime.Today.DayOfWeek != DayOfWeek.Thursday)
+        {
+            ThursdayReminderMessage = string.Empty;
+            return;
+        }
+
+        using var db = _dbFactory.CreateDbContext();
+        var (shouldRemind, pendingCount, weekFrom, weekTo) = CheckPendingWeeklyPayroll(db);
+        ThursdayReminderMessage = shouldRemind
+            ? $"تذكير يوم الخميس: توجد رواتب أسبوعية مستحقة لعدد ({pendingCount}) موظف عن الفترة ({weekFrom:yyyy-MM-dd} إلى {weekTo:yyyy-MM-dd}) لم تُصرف وتُغلق بعد."
+            : string.Empty;
+    }
+
+    public static (bool ShouldRemind, int PendingCount, DateOnly WeekFrom, DateOnly WeekTo) CheckPendingWeeklyPayroll(BasmagyDbContext db)
+    {
+        var settings = db.CompanySettings.AsNoTracking().FirstOrDefault();
+        if (settings != null && !settings.EnableWeeklyPayrollReminder)
+            return (false, 0, default, default);
+
+        var offDay = db.Shifts.AsNoTracking().Any()
+            ? db.Shifts.AsNoTracking().Select(s => s.WeeklyOffDay).First()
+            : DayOfWeek.Friday;
+
+        var (weekFromDt, weekToDt) = DateRangeHelper.GetCurrentWorkWeek(null, offDay);
+        var weekFrom = DateOnly.FromDateTime(weekFromDt);
+        var weekTo = DateOnly.FromDateTime(weekToDt);
+
+        var weeklyEmpIds = db.Employees
+            .AsNoTracking()
+            .Where(e => e.IsActive && e.PayrollPolicy != null && e.PayrollPolicy.SalaryPeriod == SalaryPeriod.Weekly)
+            .Select(e => e.Id)
+            .ToList();
+
+        if (weeklyEmpIds.Count == 0)
+            return (false, 0, weekFrom, weekTo);
+
+        var archivedEmpIds = db.PayrollArchiveBatches
+            .AsNoTracking()
+            .Where(b => b.FromDate <= weekTo && b.ToDate >= weekFrom)
+            .SelectMany(b => b.Items.Select(i => i.EmployeeId))
+            .Distinct()
+            .ToHashSet();
+
+        int pendingCount = weeklyEmpIds.Count(id => !archivedEmpIds.Contains(id));
+        return (pendingCount > 0, pendingCount, weekFrom, weekTo);
     }
 
     public void RefreshIfLoaded()
@@ -270,6 +361,7 @@ public class PayrollViewModel : ViewModelBase, IDisposable
         }
 
         int rangeDays = (to.DayNumber - from.DayNumber) + 1;
+        int archivedExcludedCount = 0;
 
         List<Employee> employees;
         List<DailyAttendance> attendances;
@@ -287,13 +379,26 @@ public class PayrollViewModel : ViewModelBase, IDisposable
             if (SelectedPeriodOption.Period.HasValue)
                 empQuery = empQuery.Where(e => e.PayrollPolicy != null && e.PayrollPolicy.SalaryPeriod == SelectedPeriodOption.Period.Value);
 
-            employees = empQuery.OrderBy(e => e.DeviceUserId).ToList();
+            var allMatchingEmployees = empQuery.OrderBy(e => e.DeviceUserId).ToList();
+
+            // استبعاد الموظفين الذين تم صرف رواتبهم وإغلاق فترتهم وأرشفتها في نفس النطاق أو بنطاق متداخل
+            var archivedEmpIds = db.PayrollArchiveBatches
+                .AsNoTracking()
+                .Where(b => b.FromDate <= to && b.ToDate >= from)
+                .SelectMany(b => b.Items.Select(i => i.EmployeeId))
+                .Distinct()
+                .ToHashSet();
+
+            archivedExcludedCount = allMatchingEmployees.Count(e => archivedEmpIds.Contains(e.Id));
+            employees = allMatchingEmployees.Where(e => !archivedEmpIds.Contains(e.Id)).ToList();
 
             var empIds = employees.Select(e => e.Id).ToHashSet();
-            attendances = db.DailyAttendances
-                .AsNoTracking()
-                .Where(a => a.WorkDate >= from && a.WorkDate <= to && empIds.Contains(a.EmployeeId))
-                .ToList();
+            attendances = empIds.Count > 0
+                ? db.DailyAttendances
+                    .AsNoTracking()
+                    .Where(a => a.WorkDate >= from && a.WorkDate <= to && empIds.Contains(a.EmployeeId))
+                    .ToList()
+                : new List<DailyAttendance>();
 
             // التحقق مما إذا كان هناك موظفون لم يُحسب حضورهم لهذه الفترة
             if (employees.Count > 0)
@@ -315,18 +420,26 @@ public class PayrollViewModel : ViewModelBase, IDisposable
                 }
             }
 
-            adjustments = db.SalaryAdjustments
-                .AsNoTracking()
-                .Where(a => a.Type == AdjustmentType.Advance
-                    ? (!a.IsSettled && a.PaidAmount < a.Amount && a.Date <= to)
-                    : (a.Date >= from && a.Date <= to))
-                .ToList();
+            adjustments = empIds.Count > 0
+                ? db.SalaryAdjustments
+                    .AsNoTracking()
+                    .Where(a => a.Type == AdjustmentType.Advance
+                        ? (!a.IsSettled && a.PaidAmount < a.Amount && a.Date <= to)
+                        : (a.Date >= from && a.Date <= to))
+                    .ToList()
+                : new List<SalaryAdjustment>();
 
-            leaves = db.LeaveRecords
-                .AsNoTracking()
-                .Where(l => l.Date >= from && l.Date <= to)
-                .ToList();
+            leaves = empIds.Count > 0
+                ? db.LeaveRecords
+                    .AsNoTracking()
+                    .Where(l => l.Date >= from && l.Date <= to)
+                    .ToList()
+                : new List<LeaveRecord>();
         }
+
+        ArchivedExclusionMessage = archivedExcludedCount > 0
+            ? $"تم استبعاد ({archivedExcludedCount}) موظف لأن رواتبهم لهذه الفترة مصروفة ومؤرشفة مسبقاً — يمكنك مراجعتها أو طباعتها من تبويب أرشيف الرواتب."
+            : string.Empty;
 
         // تنبيه إذا كان هناك عدم تطابق واضح بين طول الفترة المحددة وفترة راتب بعض الموظفين (ثابت مع خصومات)
         bool hasMonthlyInShortRange = rangeDays <= 10 && employees.Any(e =>
@@ -352,8 +465,12 @@ public class PayrollViewModel : ViewModelBase, IDisposable
         TotalNetPayroll = PayrollRows.Sum(r => r.NetSalary);
         TotalDeductions = PayrollRows.Sum(r => r.TotalDeductions);
         TotalOvertime = PayrollRows.Sum(r => r.OvertimeAmount);
+        CommandManager.InvalidateRequerySuggested();
 
-        _setStatus($"تم حساب كشف الرواتب لعدد {PayrollRows.Count} موظف — الصافي الإجمالي: {TotalNetPayroll:N0}");
+        if (PayrollRows.Count == 0 && archivedExcludedCount > 0)
+            _setStatus($"الفترة ({from:yyyy-MM-dd} إلى {to:yyyy-MM-dd}) مصروفة ومؤرشفة مسبقاً لعدد ({archivedExcludedCount}) موظف.");
+        else
+            _setStatus($"تم حساب كشف الرواتب لعدد {PayrollRows.Count} موظف — الصافي الإجمالي: {TotalNetPayroll:N0}");
     }
 
     private void ExportExcel()
@@ -609,7 +726,8 @@ public class PayrollViewModel : ViewModelBase, IDisposable
 
         LoadArchiveBatches();
         _onPayrollDisbursed?.Invoke();
-        CalculatePayroll();
+        CalculatePayroll(silent: true);
+        RefreshThursdayReminder();
         _setStatus($"تم صرف وإغلاق فترة «{title}» وترحيلها للأرشيف وتحديث السُلف ({settledLoansCount} سلفة مكتملة السداد).");
         AppDialog.ShowSuccess($"تم صرف الرواتب وإغلاق الفترة «{title}» بنجاح وترحيلها إلى تبويب الأرشيف.");
     }
@@ -687,6 +805,65 @@ public class PayrollViewModel : ViewModelBase, IDisposable
             defaultLandscape: true);
     }
 
+    private void PrintArchiveAllDetails()
+    {
+        if (SelectedArchiveBatch == null || ArchiveRows.Count == 0) return;
+        var b = SelectedArchiveBatch.Batch;
+        PrintAllDetailsForRows(
+            ArchiveRows.ToList(),
+            b.FromDate,
+            b.ToDate,
+            b.PeriodTitle,
+            $"أرشيف تفاصيل رواتب وحضور الكل - {b.PeriodTitle}");
+    }
+
+    private void DeleteArchiveBatch(PayrollArchiveBatchDisplay? target)
+    {
+        if (!_auth.IsAdmin)
+        {
+            AppDialog.ShowWarning("حذف فترات الأرشيف متاح لمدير النظام فقط.", "صلاحية غير كافية");
+            return;
+        }
+        if (target == null) return;
+
+        var b = target.Batch;
+        if (!AppDialog.Confirm(
+            $"هل تريد حذف الفترة المؤرشفة التالية نهائياً؟\n\n" +
+            $"• الفترة: {b.PeriodTitle}\n" +
+            $"• النطاق الزمني: {b.FromDate:yyyy-MM-dd} إلى {b.ToDate:yyyy-MM-dd}\n" +
+            $"• عدد الموظفين: {b.EmployeesCount}\n" +
+            $"• إجمالي الصافي: {b.TotalNetPayroll:N0}\n\n" +
+            "ملاحظة: حذف الفترة يزيل سجلها من الأرشيف (دون تغيير السُلف التي تم تنزيلها مسبقاً) ويتيح إعادة حساب وصرف هذه الفترة من جديد.",
+            "تأكيد حذف فترة من الأرشيف"))
+        {
+            return;
+        }
+
+        using (var db = _dbFactory.CreateDbContext())
+        {
+            var entity = db.PayrollArchiveBatches
+                .Include(x => x.Items)
+                .FirstOrDefault(x => x.Id == b.Id);
+            if (entity != null)
+            {
+                db.PayrollArchiveItems.RemoveRange(entity.Items);
+                db.PayrollArchiveBatches.Remove(entity);
+                db.AuditLogs.Add(new AuditLog
+                {
+                    Username = _auth.CurrentUsername,
+                    Action = "حذف فترة من أرشيف الرواتب",
+                    Details = $"{b.PeriodTitle} ({b.FromDate:yyyy-MM-dd} - {b.ToDate:yyyy-MM-dd}) — {b.EmployeesCount} موظف — صافي {b.TotalNetPayroll:N0}"
+                });
+                db.SaveChanges();
+            }
+        }
+
+        LoadArchiveBatches();
+        CalculatePayroll(silent: true);
+        RefreshThursdayReminder();
+        _setStatus($"تم حذف الفترة المؤرشفة «{b.PeriodTitle}» من الأرشيف.");
+    }
+
     private void ExportArchivePdf()
     {
         if (SelectedArchiveBatch == null || ArchiveRows.Count == 0) return;
@@ -739,6 +916,104 @@ public class PayrollViewModel : ViewModelBase, IDisposable
             $"كشف الرواتب - {PeriodTitle}",
             defaultLandscape: true);
         _setStatus($"تم فتح معاينة طباعة كشف الرواتب ({PayrollRows.Count} موظف).");
+    }
+
+    private void PrintAllDetails()
+    {
+        if (PayrollRows.Count == 0) return;
+
+        PrintAllDetailsForRows(
+            PayrollRows.ToList(),
+            DateOnly.FromDateTime(FromDate),
+            DateOnly.FromDateTime(ToDate),
+            PeriodTitle,
+            $"تفاصيل رواتب وحضور الكل - {PeriodTitle}");
+    }
+
+    private void PrintAllDetailsForRows(
+        IReadOnlyList<PayrollSummaryDto> rowsSnapshot,
+        DateOnly from,
+        DateOnly to,
+        string periodTitle,
+        string jobTitle)
+    {
+        if (rowsSnapshot.Count == 0) return;
+
+        var empIds = rowsSnapshot.Select(r => r.EmployeeId).Distinct().ToList();
+
+        using var db = _dbFactory.CreateDbContext();
+        var settings = db.CompanySettings.AsNoTracking().FirstOrDefault();
+        var companyName = settings?.CompanyName ?? "شركتي";
+        var logoPath = settings?.LogoPath;
+
+        var shiftsByEmpId = db.Employees
+            .AsNoTracking()
+            .Include(e => e.Shift)
+            .Where(e => empIds.Contains(e.Id))
+            .ToDictionary(
+                e => e.Id,
+                e => e.Shift != null
+                    ? $"الوردية: {e.Shift.Name} ({e.Shift.StartTime:hh\\:mm} - {e.Shift.EndTime:hh\\:mm})"
+                    : "الوردية: غير محددة");
+
+        var attByEmpId = db.DailyAttendances
+            .AsNoTracking()
+            .Where(a => empIds.Contains(a.EmployeeId) && a.WorkDate >= from && a.WorkDate <= to)
+            .OrderBy(a => a.WorkDate)
+            .ToList()
+            .GroupBy(a => a.EmployeeId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        var adjByEmpId = db.SalaryAdjustments
+            .AsNoTracking()
+            .Where(a => empIds.Contains(a.EmployeeId) &&
+                (a.Type == AdjustmentType.Advance
+                    ? a.Date <= to && (!a.IsSettled || a.PaidAmount > 0m)
+                    : (a.Date >= from && a.Date <= to)))
+            .OrderBy(a => a.Date)
+            .ToList()
+            .GroupBy(a => a.EmployeeId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        var leavesByEmpId = db.LeaveRecords
+            .AsNoTracking()
+            .Where(l => empIds.Contains(l.EmployeeId) && l.Date >= from && l.Date <= to)
+            .OrderBy(l => l.Date)
+            .ToList()
+            .GroupBy(l => l.EmployeeId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        PrintPreviewDialog.ShowPreview(contentWidth =>
+        {
+            var doc = PrintDocumentHelper.CreateBaseDocument(13.5);
+            for (int i = 0; i < rowsSnapshot.Count; i++)
+            {
+                var row = rowsSnapshot[i];
+                var section = new Section { BreakPageBefore = i > 0 };
+                var shiftSummary = shiftsByEmpId.GetValueOrDefault(row.EmployeeId, "الوردية: غير محددة");
+                var att = attByEmpId.GetValueOrDefault(row.EmployeeId) ?? new List<DailyAttendance>();
+                var adj = adjByEmpId.GetValueOrDefault(row.EmployeeId) ?? new List<SalaryAdjustment>();
+                var lvs = leavesByEmpId.GetValueOrDefault(row.EmployeeId) ?? new List<LeaveRecord>();
+
+                EmployeePayrollDetailsDialog.AppendEmployeeDetailsBlocks(
+                    section.Blocks,
+                    contentWidth,
+                    row,
+                    from,
+                    to,
+                    companyName,
+                    logoPath,
+                    shiftSummary,
+                    att,
+                    adj,
+                    lvs);
+
+                doc.Blocks.Add(section);
+            }
+            return doc;
+        }, jobTitle, defaultLandscape: false);
+
+        _setStatus($"تم فتح معاينة طباعة تفاصيل جميع الموظفين ({rowsSnapshot.Count} موظف) — {periodTitle}.");
     }
 
     private static FlowDocument BuildPayrollPrintDocument(

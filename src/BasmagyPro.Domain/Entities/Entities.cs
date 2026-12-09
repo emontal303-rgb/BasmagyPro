@@ -180,6 +180,7 @@ public class CompanySettings
     public bool AutoBackupOnExit { get; set; } = true;
     public int MaxBackupsToKeep { get; set; } = 10;
     public double UiScale { get; set; } = 1.0;
+    public bool EnableWeeklyPayrollReminder { get; set; } = true;
 }
 
 public class OfficialHoliday
