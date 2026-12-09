@@ -8,7 +8,7 @@
         FlowDirection="RightToLeft"
         FontFamily="{StaticResource CairoFont}"
         Height="780" Width="1280" MinHeight="660" MinWidth="1040"
-        WindowStartupLocation="CenterScreen">
+        WindowStartupLocation="CenterScreen" WindowState="Maximized">
     <Window.Resources>
         <DataTemplate DataType="{x:Type vm:DashboardViewModel}">
             <views:DashboardView/>

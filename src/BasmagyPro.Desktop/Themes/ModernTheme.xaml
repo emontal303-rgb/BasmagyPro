@@ -5,6 +5,7 @@
 
     <conv:ArabicEnumConverter x:Key="ArabicEnumConverter"/>
     <conv:ArabicDayOfWeekConverter x:Key="ArabicDayOfWeekConverter"/>
+    <conv:IsTimeEditAuditActionConverter x:Key="IsTimeEditAuditActionConverter"/>
     <conv:MinutesToHoursConverter x:Key="MinutesToHoursConverter"/>
     <conv:InverseBoolToVisibilityConverter x:Key="InverseBoolToVisibilityConverter"/>
     <BooleanToVisibilityConverter x:Key="BoolToVisibilityConverter"/>

@@ -397,6 +397,17 @@
                             </Grid.RowDefinitions>
                             <TextBlock Grid.Row="0" Text="سجل المراجعة (Audit Logs)" FontSize="16" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}" Margin="0,0,0,10"/>
                             <DataGrid Grid.Row="1" ItemsSource="{Binding RecentAuditLogs}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False">
+                                <DataGrid.RowStyle>
+                                    <Style TargetType="DataGridRow">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Action, Converter={StaticResource IsTimeEditAuditActionConverter}}" Value="True">
+                                                <Setter Property="Background" Value="#FEE2E2"/>
+                                                <Setter Property="Foreground" Value="#991B1B"/>
+                                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </DataGrid.RowStyle>
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="الوقت" Binding="{Binding CreatedAt, StringFormat=yyyy-MM-dd HH:mm}" Width="125"/>
                                     <DataGridTextColumn Header="المستخدم" Binding="{Binding Username}" Width="85"/>

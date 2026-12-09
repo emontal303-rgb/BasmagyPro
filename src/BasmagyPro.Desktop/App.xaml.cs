@@ -59,8 +59,17 @@ public partial class App : System.Windows.Application
             SeedDefaults(db);
         }
 
-        // تنظيف الكاش تلقائياً مرة واحدة يومياً
+        // تنظيف الكاش تلقائياً مرة واحدة يومياً + أخذ نسخة احتياطية يومية تلقائية
         Services.GetRequiredService<CacheService>().RunDailyCleanupIfNeeded();
+        try
+        {
+            using var db = dbFactory.CreateDbContext();
+            var settings = db.CompanySettings.AsNoTracking().FirstOrDefault();
+            var folder = string.IsNullOrWhiteSpace(settings?.BackupFolderPath) ? AppPaths.BackupsFolder : settings.BackupFolderPath;
+            int maxKeep = Math.Max(1, settings?.MaxBackupsToKeep ?? 10);
+            Services.GetRequiredService<SqliteBackupService>().EnsureDailyBackup(folder, maxKeep);
+        }
+        catch { }
 
         var licenseService = new LicenseService();
         var licenseStatus = licenseService.GetLicenseStatus();
@@ -108,19 +117,7 @@ public partial class App : System.Windows.Application
                         ? AppPaths.BackupsFolder
                         : settings.BackupFolderPath;
                     backupService.CreateBackup(folder);
-
-                    var maxKeep = Math.Max(1, settings.MaxBackupsToKeep);
-                    if (Directory.Exists(folder))
-                    {
-                        var oldFiles = new DirectoryInfo(folder)
-                            .GetFiles("BasmagyPro_Backup_*.db")
-                            .OrderByDescending(f => f.CreationTime)
-                            .Skip(maxKeep);
-                        foreach (var f in oldFiles)
-                        {
-                            try { f.Delete(); } catch { }
-                        }
-                    }
+                    SqliteBackupService.PruneOldBackups(folder, settings.MaxBackupsToKeep);
                 }
             }
         }

@@ -18,6 +18,36 @@ public class SqliteBackupService
         return CreateBackupToFile(destPath);
     }
 
+    public string? EnsureDailyBackup(string? targetFolder = null, int maxBackupsToKeep = 10)
+    {
+        var folder = string.IsNullOrWhiteSpace(targetFolder) ? AppPaths.BackupsFolder : targetFolder;
+        Directory.CreateDirectory(folder);
+
+        string todayPattern = $"BasmagyPro_*_{DateTime.Today:yyyyMMdd}_*.db";
+        if (Directory.GetFiles(folder, todayPattern).Length > 0)
+            return null;
+
+        var created = CreateBackup(folder);
+        PruneOldBackups(folder, maxBackupsToKeep);
+        return created;
+    }
+
+    public static void PruneOldBackups(string? targetFolder, int maxBackupsToKeep)
+    {
+        var folder = string.IsNullOrWhiteSpace(targetFolder) ? AppPaths.BackupsFolder : targetFolder;
+        if (!Directory.Exists(folder)) return;
+
+        int maxKeep = Math.Max(1, maxBackupsToKeep);
+        var oldFiles = new DirectoryInfo(folder)
+            .GetFiles("BasmagyPro_Backup_*.db")
+            .OrderByDescending(f => f.CreationTime)
+            .Skip(maxKeep);
+        foreach (var f in oldFiles)
+        {
+            try { f.Delete(); } catch { }
+        }
+    }
+
     public string CreateBackupToFile(string destFilePath, string? sourceDbPath = null)
     {
         if (string.IsNullOrWhiteSpace(destFilePath))

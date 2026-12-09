@@ -99,6 +99,7 @@ public class MainViewModel : ViewModelBase, IDisposable
     public ICommand SwitchUserCommand { get; }
 
     private readonly DispatcherTimer _usbTimer;
+    private readonly DispatcherTimer _dailyBackupTimer;
 
     private bool _isUsbReady;
     public bool IsUsbReady
@@ -175,6 +176,11 @@ public class MainViewModel : ViewModelBase, IDisposable
         _statusHighlightTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.5) };
         _statusHighlightTimer.Tick += OnStatusHighlightTimerTick;
 
+        // فحص كل ساعة لأخذ النسخة الاحتياطية اليومية تلقائياً إذا بقي البرنامج مفتوحاً عبر منتصف الليل
+        _dailyBackupTimer = new DispatcherTimer { Interval = TimeSpan.FromHours(1) };
+        _dailyBackupTimer.Tick += OnDailyBackupTimerTick;
+        _dailyBackupTimer.Start();
+
         _ = CheckForUpdatesOnStartupAsync();
     }
 
@@ -189,6 +195,8 @@ public class MainViewModel : ViewModelBase, IDisposable
 
         _usbTimer.Stop();
         _usbTimer.Tick -= OnUsbTimerTick;
+        _dailyBackupTimer.Stop();
+        _dailyBackupTimer.Tick -= OnDailyBackupTimerTick;
         if (_statusHighlightTimer != null)
         {
             _statusHighlightTimer.Stop();
@@ -757,6 +765,21 @@ public class MainViewModel : ViewModelBase, IDisposable
 
         await _exporter.ExportToFileAsync(dlg.FileName, zkUsers);
         StatusMessage = $"تم تصدير {zkUsers.Count} موظف إلى ملف user.dat بنجاح.";
+    }
+
+    private void OnDailyBackupTimerTick(object? sender, EventArgs e)
+    {
+        try
+        {
+            using var db = _dbFactory.CreateDbContext();
+            var settings = db.CompanySettings.AsNoTracking().FirstOrDefault();
+            var folder = string.IsNullOrWhiteSpace(settings?.BackupFolderPath) ? AppPaths.BackupsFolder : settings.BackupFolderPath;
+            int maxKeep = Math.Max(1, settings?.MaxBackupsToKeep ?? 10);
+            var created = _backup.EnsureDailyBackup(folder, maxKeep);
+            if (created != null)
+                StatusMessage = $"تم أخذ النسخة الاحتياطية اليومية تلقائياً.";
+        }
+        catch { }
     }
 
     private void TriggerStatusHighlight()

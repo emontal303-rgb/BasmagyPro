@@ -104,3 +104,16 @@ public class ArabicDayOfWeekConverter : IValueConverter
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
         => Binding.DoNothing;
 }
+
+public class IsTimeEditAuditActionConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        if (value is not string action) return false;
+        return action.Contains("تعديل بصمة", StringComparison.Ordinal) ||
+               action.Contains("وردية", StringComparison.Ordinal);
+    }
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+        => Binding.DoNothing;
+}
