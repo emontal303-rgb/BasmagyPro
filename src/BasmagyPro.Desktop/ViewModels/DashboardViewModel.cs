@@ -27,6 +27,27 @@ public class DashboardViewModel : ViewModelBase
         private set => SetProperty(ref _totalPunches, value);
     }
 
+    private int _pulledDaysCount;
+    public int PulledDaysCount
+    {
+        get => _pulledDaysCount;
+        private set => SetProperty(ref _pulledDaysCount, value);
+    }
+
+    private string _pulledFromText = "لا توجد بيانات مسحوبة";
+    public string PulledFromText
+    {
+        get => _pulledFromText;
+        private set => SetProperty(ref _pulledFromText, value);
+    }
+
+    private string _pulledToText = string.Empty;
+    public string PulledToText
+    {
+        get => _pulledToText;
+        private set => SetProperty(ref _pulledToText, value);
+    }
+
     public ObservableCollection<DailyAttendance> CurrentBatchAttendance { get; } = new();
     public ICollectionView GroupedBatchAttendance { get; }
 
@@ -92,7 +113,50 @@ public class DashboardViewModel : ViewModelBase
         using var db = _dbFactory.CreateDbContext();
         TotalEmployees = db.Employees.AsNoTracking().Count(e => e.IsActive);
         TotalPunches = db.RawPunchLogs.AsNoTracking().Count();
+
+        var distinctDates = db.DailyAttendances
+            .AsNoTracking()
+            .Select(a => a.WorkDate)
+            .Distinct()
+            .OrderBy(d => d)
+            .ToList();
+
+        if (distinctDates.Count == 0 && TotalPunches > 0)
+        {
+            distinctDates = db.RawPunchLogs
+                .AsNoTracking()
+                .Select(p => DateOnly.FromDateTime(p.Timestamp))
+                .Distinct()
+                .OrderBy(d => d)
+                .ToList();
+        }
+
+        PulledDaysCount = distinctDates.Count;
+        if (distinctDates.Count > 0)
+        {
+            var minD = distinctDates[0];
+            var maxD = distinctDates[^1];
+            PulledFromText = $"من: {minD:yyyy-MM-dd} ({GetArabicDay(minD.DayOfWeek)})";
+            PulledToText = $"إلى: {maxD:yyyy-MM-dd} ({GetArabicDay(maxD.DayOfWeek)})";
+        }
+        else
+        {
+            PulledFromText = "لا توجد بيانات مسحوبة";
+            PulledToText = string.Empty;
+        }
     }
+
+    private static string GetArabicDay(DayOfWeek day) => day switch
+    {
+        DayOfWeek.Saturday => "السبت",
+        DayOfWeek.Sunday => "الأحد",
+        DayOfWeek.Monday => "الاثنين",
+        DayOfWeek.Tuesday => "الثلاثاء",
+        DayOfWeek.Wednesday => "الأربعاء",
+        DayOfWeek.Thursday => "الخميس",
+        DayOfWeek.Friday => "الجمعة",
+        _ => ""
+    };
 
     public void ShowBatchAttendance(DateOnly fromDate, DateOnly toDate, IEnumerable<int> deviceUserIds)
     {

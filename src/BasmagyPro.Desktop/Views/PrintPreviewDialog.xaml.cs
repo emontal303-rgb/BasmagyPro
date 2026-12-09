@@ -15,6 +15,7 @@ public partial class PrintPreviewDialog : Window
     private readonly Func<double, FlowDocument> _documentBuilder;
     private readonly string _jobTitle;
     private FlowDocument _document = null!;
+    private double _fontScale = 1.0;
     private bool _isInitializing = true;
 
     public PrintPreviewDialog(Func<double, FlowDocument> documentBuilder, string jobTitle, bool defaultLandscape = false)
@@ -87,8 +88,82 @@ public partial class PrintPreviewDialog : Window
         _document.PageHeight = h;
         _document.PagePadding = new Thickness(PageMargin);
         _document.ColumnWidth = contentWidth;
+        ApplyFontScale(_document, _fontScale);
 
         PreviewViewer.Document = _document;
+    }
+
+    private void IncreaseFont_Click(object sender, RoutedEventArgs e)
+    {
+        if (_fontScale >= 1.6) return;
+        _fontScale = Math.Round(_fontScale + 0.1, 2);
+        UpdateFontScaleUiAndPreview();
+    }
+
+    private void DecreaseFont_Click(object sender, RoutedEventArgs e)
+    {
+        if (_fontScale <= 0.7) return;
+        _fontScale = Math.Round(_fontScale - 0.1, 2);
+        UpdateFontScaleUiAndPreview();
+    }
+
+    private void UpdateFontScaleUiAndPreview()
+    {
+        FontScaleText.Text = $"{Math.Round(_fontScale * 100):0}%";
+        ApplyOrientation(OrientationCombo.SelectedIndex == 1);
+    }
+
+    private static void ApplyFontScale(FlowDocument doc, double scale)
+    {
+        if (Math.Abs(scale - 1.0) < 0.001) return;
+        doc.FontSize *= scale;
+        foreach (var block in doc.Blocks)
+            ScaleBlock(block, scale);
+    }
+
+    private static void ScaleBlock(Block block, double scale)
+    {
+        if (block.ReadLocalValue(TextElement.FontSizeProperty) != DependencyProperty.UnsetValue)
+            block.FontSize *= scale;
+
+        switch (block)
+        {
+            case Paragraph p:
+                foreach (var inline in p.Inlines)
+                    ScaleInline(inline, scale);
+                break;
+            case Table t:
+                foreach (var rg in t.RowGroups)
+                {
+                    foreach (var row in rg.Rows)
+                    {
+                        foreach (var cell in row.Cells)
+                        {
+                            if (cell.ReadLocalValue(TextElement.FontSizeProperty) != DependencyProperty.UnsetValue)
+                                cell.FontSize *= scale;
+                            foreach (var b in cell.Blocks)
+                                ScaleBlock(b, scale);
+                        }
+                    }
+                }
+                break;
+            case Section s:
+                foreach (var b in s.Blocks)
+                    ScaleBlock(b, scale);
+                break;
+        }
+    }
+
+    private static void ScaleInline(Inline inline, double scale)
+    {
+        if (inline.ReadLocalValue(TextElement.FontSizeProperty) != DependencyProperty.UnsetValue)
+            inline.FontSize *= scale;
+
+        if (inline is Span span)
+        {
+            foreach (var child in span.Inlines)
+                ScaleInline(child, scale);
+        }
     }
 
     private void PrintDirect_Click(object sender, RoutedEventArgs e)
@@ -117,6 +192,7 @@ public partial class PrintPreviewDialog : Window
             docToPrint.PageHeight = h;
             docToPrint.ColumnWidth = contentWidth;
             docToPrint.PagePadding = new Thickness(PageMargin);
+            ApplyFontScale(docToPrint, _fontScale);
 
             dlg.PrintDocument(((IDocumentPaginatorSource)docToPrint).DocumentPaginator, _jobTitle);
             AppDialog.ShowInfo($"تم إرسال \"{_jobTitle}\" إلى الطابعة ({queue.Name}) بنجاح.", "تمت الطباعة");
@@ -149,6 +225,7 @@ public partial class PrintPreviewDialog : Window
         docToPrint.PageHeight = h;
         docToPrint.ColumnWidth = contentWidth;
         docToPrint.PagePadding = new Thickness(PageMargin);
+        ApplyFontScale(docToPrint, _fontScale);
 
         dlg.PrintDocument(((IDocumentPaginatorSource)docToPrint).DocumentPaginator, _jobTitle);
         Close();

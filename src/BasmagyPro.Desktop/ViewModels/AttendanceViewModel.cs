@@ -857,9 +857,33 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
             query = query.Where(a => a.EmployeeId == FilterEmployee.Id);
 
         var targets = query.ToList();
-        if (targets.Count == 0)
+
+        // تحديد البصمات الخام المطابقة لنفس النطاق (والـموظف إن وُجد) حتى لا تعود السجلات عند إعادة الحساب أو يُمنع إعادة سحب الملف
+        var cutoffMap = db.Employees
+            .AsNoTracking()
+            .Include(e => e.Shift)
+            .ToDictionary(e => e.DeviceUserId, e => e.Shift?.DayCutoffTime ?? new TimeSpan(6, 0, 0));
+        var defaultCutoff = new TimeSpan(6, 0, 0);
+
+        var minWindow = from.AddDays(-1).ToDateTime(TimeOnly.MinValue);
+        var maxWindow = to.AddDays(2).ToDateTime(TimeOnly.MinValue);
+        var rawQuery = db.RawPunchLogs.Where(p => p.Timestamp >= minWindow && p.Timestamp < maxWindow);
+        if (FilterEmployee != null)
+            rawQuery = rawQuery.Where(p => p.DeviceUserId == FilterEmployee.DeviceUserId);
+
+        var punchesToDelete = rawQuery
+            .AsEnumerable()
+            .Where(p =>
+            {
+                var cutoff = cutoffMap.TryGetValue(p.DeviceUserId, out var c) ? c : defaultCutoff;
+                var workDate = _engine.GetSmartWorkDate(p.Timestamp, cutoff);
+                return workDate >= from && workDate <= to;
+            })
+            .ToList();
+
+        if (targets.Count == 0 && punchesToDelete.Count == 0)
         {
-            AppDialog.ShowInfo("لا توجد سجلات حضور في الفترة المحددة للحذف.");
+            AppDialog.ShowInfo("لا توجد سجلات حضور أو بصمات في الفترة المحددة للحذف.");
             return;
         }
 
@@ -868,22 +892,26 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
             : "لجميع الموظفين";
 
         if (!AppDialog.Confirm(
-            $"هل أنت متأكد من حذف عدد ({targets.Count}) سجل حضور خلال الفترة من {from:yyyy-MM-dd} إلى {to:yyyy-MM-dd} ({scope})؟\n\nملاحظة: البصمات الخام الأصلية لن تُحذف ويمكنك إعادة الحساب لاحقاً.",
+            $"هل أنت متأكد من حذف عدد ({targets.Count}) سجل حضور و({punchesToDelete.Count}) بصمة خام خلال الفترة من {from:yyyy-MM-dd} إلى {to:yyyy-MM-dd} ({scope})؟\n\nسيتم الحذف نهائياً بحيث لا تعود السجلات عند إعادة الحساب، ويمكنك إعادة سحب ملف البصمة لاحقاً (دون المساس بالنسخ الاحتياطية).",
             "تأكيد حذف سجلات الحضور",
             isDanger: true))
             return;
 
-        db.DailyAttendances.RemoveRange(targets);
+        if (targets.Count > 0)
+            db.DailyAttendances.RemoveRange(targets);
+        if (punchesToDelete.Count > 0)
+            db.RawPunchLogs.RemoveRange(punchesToDelete);
+
         db.AuditLogs.Add(new AuditLog
         {
             Username = _auth.CurrentUsername,
-            Action = "حذف سجلات حضور",
-            Details = $"تم حذف {targets.Count} سجل ({from:yyyy-MM-dd} إلى {to:yyyy-MM-dd}) - {scope}"
+            Action = "حذف سجلات حضور وبصمات",
+            Details = $"تم حذف {targets.Count} سجل حضور و{punchesToDelete.Count} بصمة ({from:yyyy-MM-dd} إلى {to:yyyy-MM-dd}) - {scope}"
         });
         db.SaveChanges();
 
         LoadRecords();
-        _setStatus($"تم حذف {targets.Count} سجل حضور للفترة المحددة بنجاح.");
+        _setStatus($"تم حذف {targets.Count} سجل حضور و{punchesToDelete.Count} بصمة خام للفترة المحددة بنجاح.");
     }
 
     private void AddHoliday()
