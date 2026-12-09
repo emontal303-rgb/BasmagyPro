@@ -117,7 +117,7 @@ public class PayrollViewModel : ViewModelBase, IDisposable
 
     public string SelectedArchiveSummaryText => SelectedArchiveBatch == null
         ? "اختر فترة من القائمة لعرض كشف الرواتب المصروف"
-        : $"{SelectedArchiveBatch.PeriodTitle}  ({SelectedArchiveBatch.DateRangeLabel}) — {SelectedArchiveBatch.EmployeesCount} موظف — الصافي: {SelectedArchiveBatch.TotalNetPayroll:N0}";
+        : $"{SelectedArchiveBatch.PeriodTitle}  ({SelectedArchiveBatch.DateRangeLabel}) — {SelectedArchiveBatch.EmployeesCount} موظف — الصافي: {SelectedArchiveBatch.TotalNetPayroll:N2}";
 
     private DateTime _fromDate = new(DateTime.Today.Year, DateTime.Today.Month, 1);
     public DateTime FromDate { get => _fromDate; set => SetProperty(ref _fromDate, value); }
@@ -213,6 +213,12 @@ public class PayrollViewModel : ViewModelBase, IDisposable
         LoadArchiveBatches();
     }
 
+    public void RefreshIfLoaded()
+    {
+        if (PayrollRows.Count > 0 && _auth.IsAdmin)
+            CalculatePayroll(silent: true);
+    }
+
     public void ClearView()
     {
         PayrollRows.Clear();
@@ -245,11 +251,12 @@ public class PayrollViewModel : ViewModelBase, IDisposable
             CalculatePayroll();
     }
 
-    private void CalculatePayroll()
+    private void CalculatePayroll(bool silent = false)
     {
         if (!_auth.IsAdmin)
         {
-            AppDialog.ShowWarning("حساب الرواتب متاح لمدير النظام فقط.", "صلاحية غير كافية");
+            if (!silent)
+                AppDialog.ShowWarning("حساب الرواتب متاح لمدير النظام فقط.", "صلاحية غير كافية");
             return;
         }
 
@@ -257,7 +264,8 @@ public class PayrollViewModel : ViewModelBase, IDisposable
         var to = DateOnly.FromDateTime(ToDate);
         if (to < from)
         {
-            AppDialog.ShowWarning("تاريخ النهاية يجب أن يكون أكبر من أو يساوي تاريخ البداية.");
+            if (!silent)
+                AppDialog.ShowWarning("تاريخ النهاية يجب أن يكون أكبر من أو يساوي تاريخ البداية.");
             return;
         }
 
@@ -292,7 +300,7 @@ public class PayrollViewModel : ViewModelBase, IDisposable
             {
                 var coveredEmpIds = attendances.Select(a => a.EmployeeId).ToHashSet();
                 int missingAttCount = employees.Count(e => !coveredEmpIds.Contains(e.Id));
-                if (missingAttCount > 0 && _calculateAttendanceForRange != null)
+                if (!silent && missingAttCount > 0 && _calculateAttendanceForRange != null)
                 {
                     if (AppDialog.Confirm(
                         $"لا توجد سجلات حضور محسوبة لعدد ({missingAttCount}) موظف خلال الفترة ({from:yyyy-MM-dd} إلى {to:yyyy-MM-dd}).\n\nهل تريد حساب الحضور تلقائياً أولاً لضمان دقة خصومات الغياب والتأخير؟",
@@ -323,7 +331,7 @@ public class PayrollViewModel : ViewModelBase, IDisposable
         // تنبيه إذا كان هناك عدم تطابق واضح بين طول الفترة المحددة وفترة راتب بعض الموظفين (ثابت مع خصومات)
         bool hasMonthlyInShortRange = rangeDays <= 10 && employees.Any(e =>
             e.PayrollPolicy is { SalaryPeriod: SalaryPeriod.Monthly, CalculationMethod: SalaryCalculationMethod.FixedWithDeductions });
-        if (hasMonthlyInShortRange)
+        if (!silent && hasMonthlyInShortRange)
         {
             AppDialog.ShowWarning(
                 $"تنبيه: الفترة المحددة ({rangeDays} أيام) قصيرة وتحتوي على موظفين بنظام راتب شهري ثابت.\nيفضل اختيار فلتر \"أسبوعي فقط\" عند حساب الأسبوع، أو اختيار نطاق الشهر الكامل للموظفين الشهريين.",
@@ -345,7 +353,7 @@ public class PayrollViewModel : ViewModelBase, IDisposable
         TotalDeductions = PayrollRows.Sum(r => r.TotalDeductions);
         TotalOvertime = PayrollRows.Sum(r => r.OvertimeAmount);
 
-        _setStatus($"تم حساب كشف الرواتب لعدد {PayrollRows.Count} موظف — الصافي الإجمالي: {TotalNetPayroll:N0}");
+        _setStatus($"تم حساب كشف الرواتب لعدد {PayrollRows.Count} موظف — الصافي الإجمالي: {TotalNetPayroll:N2}");
     }
 
     private void ExportExcel()
@@ -513,7 +521,7 @@ public class PayrollViewModel : ViewModelBase, IDisposable
             $"هل تريد تأكيد صرف الرواتب وإغلاق الفترة؟\n\n" +
             $"• الفترة: {title} ({from:yyyy-MM-dd} إلى {to:yyyy-MM-dd})\n" +
             $"• عدد الموظفين: {PayrollRows.Count}\n" +
-            $"• إجمالي صافي الرواتب: {TotalNetPayroll:N0}\n\n" +
+            $"• إجمالي صافي الرواتب: {TotalNetPayroll:N2}\n\n" +
             $"سيتم ترحيل الكشف إلى الأرشيف وتنزيل أقساط السُلف المستحقة من أرصدة الموظفين.",
             "تأكيد صرف الرواتب وإغلاق الفترة"))
         {
@@ -592,7 +600,7 @@ public class PayrollViewModel : ViewModelBase, IDisposable
             {
                 Username = _auth.CurrentUsername,
                 Action = "صرف الرواتب وإغلاق الفترة",
-                Details = $"{title} ({from:yyyy-MM-dd} - {to:yyyy-MM-dd}) — {PayrollRows.Count} موظف — صافي {TotalNetPayroll:N0}"
+                Details = $"{title} ({from:yyyy-MM-dd} - {to:yyyy-MM-dd}) — {PayrollRows.Count} موظف — صافي {TotalNetPayroll:N2}"
             });
 
             db.SaveChanges();
@@ -754,22 +762,22 @@ public class PayrollViewModel : ViewModelBase, IDisposable
         {
             FlowDirection = FlowDirection.RightToLeft,
             FontFamily = new FontFamily("Cairo, Segoe UI, Tahoma"),
-            FontSize = 11.5
+            FontSize = 11
         };
 
         var headerPara = new Paragraph
         {
-            Margin = new Thickness(0, 0, 0, 12),
+            Margin = new Thickness(0, 0, 0, 10),
             BorderBrush = borderBrush,
             BorderThickness = new Thickness(0, 0, 0, 1.5),
-            Padding = new Thickness(0, 0, 0, 8)
+            Padding = new Thickness(0, 0, 0, 6)
         };
-        headerPara.Inlines.Add(new Run(companyName + "\n") { FontSize = 17, FontWeight = FontWeights.Bold, Foreground = blackBrush });
-        headerPara.Inlines.Add(new Run($"كشف الرواتب الإجمالي — {periodTitle}  (من {from:yyyy-MM-dd} إلى {to:yyyy-MM-dd})") { FontSize = 12.5, FontWeight = FontWeights.SemiBold, Foreground = blackBrush });
+        headerPara.Inlines.Add(new Run(companyName + "\n") { FontSize = 15, FontWeight = FontWeights.Bold, Foreground = blackBrush });
+        headerPara.Inlines.Add(new Run($"كشف الرواتب الإجمالي — {periodTitle}  (من {from:yyyy-MM-dd} إلى {to:yyyy-MM-dd})") { FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = blackBrush });
         doc.Blocks.Add(headerPara);
 
-        var table = new Table { CellSpacing = 0, BorderBrush = borderBrush, BorderThickness = new Thickness(1), FontSize = 11 };
-        double[] colWeights = { 0.52, 1.60, 0.85, 0.90, 0.55, 0.55, 0.62, 0.82, 0.82, 0.78, 0.78, 1.00, 1.05 };
+        var table = new Table { CellSpacing = 0, BorderBrush = borderBrush, BorderThickness = new Thickness(1), FontSize = 10.5 };
+        double[] colWeights = { 0.52, 1.65, 0.85, 0.90, 0.55, 0.55, 0.62, 0.82, 0.82, 0.78, 0.78, 1.05, 1.05 };
         double weightSum = colWeights.Sum();
         foreach (var w in colWeights)
             table.Columns.Add(new TableColumn { Width = new GridLength(contentWidth * (w / weightSum)) });
@@ -779,11 +787,8 @@ public class PayrollViewModel : ViewModelBase, IDisposable
         string[] headers = { "الكود", "الاسم", "القسم", "الأساسي", "حضور", "غياب", "إجازات", "الإضافي", "المكافآت", "السلف", "جزاءات", "الخصومات", "الصافي" };
         for (int hi = 0; hi < headers.Length; hi++)
         {
-            var align = (hi == 0 || (hi >= 3)) ? TextAlignment.Center : TextAlignment.Right;
-            headRow.Cells.Add(new TableCell(new Paragraph(new Run(headers[hi])) { Margin = new Thickness(0), FontWeight = FontWeights.Bold, Foreground = Brushes.White, TextAlignment = align })
-            {
-                Padding = new Thickness(5, 5.5, 5, 5.5)
-            });
+            var align = (hi == 0 || (hi >= 4 && hi <= 6)) ? TextAlignment.Center : TextAlignment.Right;
+            headRow.Cells.Add(new TableCell(new Paragraph(new Run(headers[hi])) { Margin = new Thickness(2.5, 5, 2.5, 5), FontWeight = FontWeights.Bold, Foreground = Brushes.White, TextAlignment = align }));
         }
         headRg.Rows.Add(headRow);
         table.RowGroups.Add(headRg);
@@ -798,28 +803,28 @@ public class PayrollViewModel : ViewModelBase, IDisposable
                 r.DeviceUserId.ToString(),
                 r.ArabicName,
                 r.Department,
-                $"{r.BaseSalary:N0}",
+                $"{r.BaseSalary:N2}",
                 r.PresentDays.ToString(),
                 r.AbsentDays.ToString(),
                 r.LeaveDays.ToString(),
-                $"{r.OvertimeAmount:N0}",
-                $"{r.BonusAmount:N0}",
-                $"{r.AdvancesAmount:N0}",
-                $"{r.PenaltiesAmount:N0}",
-                $"{r.TotalDeductions:N0}",
-                $"{r.NetSalary:N0}"
+                $"{r.OvertimeAmount:N2}",
+                $"{r.BonusAmount:N2}",
+                $"{r.AdvancesAmount:N2}",
+                $"{r.PenaltiesAmount:N2}",
+                $"{r.TotalDeductions:N2}",
+                $"{r.NetSalary:N2}"
             };
             for (int c = 0; c < cells.Length; c++)
             {
-                var align = (c == 0 || c >= 3) ? TextAlignment.Center : TextAlignment.Right;
+                var align = (c == 0 || (c >= 4 && c <= 6)) ? TextAlignment.Center : TextAlignment.Right;
                 var p = new Paragraph(new Run(cells[c]))
                 {
-                    Margin = new Thickness(0),
+                    Margin = new Thickness(2.5, 4.5, 2.5, 4.5),
                     FontWeight = (c == cells.Length - 1) ? FontWeights.Bold : FontWeights.Normal,
                     Foreground = blackBrush,
                     TextAlignment = align
                 };
-                tr.Cells.Add(new TableCell(p) { Padding = new Thickness(5, 5, 5, 5), BorderBrush = cellBorder, BorderThickness = new Thickness(0, 0, 0, 0.6) });
+                tr.Cells.Add(new TableCell(p) { BorderBrush = cellBorder, BorderThickness = new Thickness(0, 0, 0, 0.5) });
             }
             bodyRg.Rows.Add(tr);
         }
@@ -831,25 +836,23 @@ public class PayrollViewModel : ViewModelBase, IDisposable
             "",
             $"الإجمالي ({rows.Count})",
             "",
-            $"{rows.Sum(x => x.BaseSalary):N0}",
+            $"{rows.Sum(x => x.BaseSalary):N2}",
             "",
             "",
             "",
-            $"{totalOvertime:N0}",
-            $"{rows.Sum(x => x.BonusAmount):N0}",
-            $"{rows.Sum(x => x.AdvancesAmount):N0}",
-            $"{rows.Sum(x => x.PenaltiesAmount):N0}",
-            $"{totalDeductions:N0}",
-            $"{totalNetPayroll:N0}"
+            $"{totalOvertime:N2}",
+            $"{rows.Sum(x => x.BonusAmount):N2}",
+            $"{rows.Sum(x => x.AdvancesAmount):N2}",
+            $"{rows.Sum(x => x.PenaltiesAmount):N2}",
+            $"{totalDeductions:N2}",
+            $"{totalNetPayroll:N2}"
         };
-        for (int ti = 0; ti < totals.Length; ti++)
+        foreach (var val in totals)
         {
-            var align = (ti == 0 || ti >= 3) ? TextAlignment.Center : TextAlignment.Right;
-            totalRow.Cells.Add(new TableCell(new Paragraph(new Run(totals[ti])) { Margin = new Thickness(0), FontWeight = FontWeights.Bold, Foreground = blackBrush, TextAlignment = align })
+            totalRow.Cells.Add(new TableCell(new Paragraph(new Run(val)) { Margin = new Thickness(3, 5, 3, 5), FontWeight = FontWeights.Bold, Foreground = blackBrush })
             {
-                Padding = new Thickness(5, 6, 5, 6),
                 BorderBrush = borderBrush,
-                BorderThickness = new Thickness(0, 1.2, 0, 0.6)
+                BorderThickness = new Thickness(0, 1.2, 0, 0.5)
             });
         }
         bodyRg.Rows.Add(totalRow);

@@ -56,6 +56,8 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase, IDisposable
     private readonly IDbContextFactory<BasmagyDbContext> _dbFactory;
     private readonly AuthService _auth;
     private readonly Action<string> _setStatus;
+    private readonly Action<int>? _onShiftSaved;
+    private readonly Action<int>? _onPolicySaved;
 
     public ObservableCollection<Shift> Shifts { get; } = new();
     public ObservableCollection<PayrollPolicy> Policies { get; } = new();
@@ -233,11 +235,18 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase, IDisposable
     public ICommand AddEarlyLeaveSlabCommand { get; }
     public ICommand RemoveEarlyLeaveSlabCommand { get; }
 
-    public ShiftsAndPoliciesViewModel(IDbContextFactory<BasmagyDbContext> dbFactory, AuthService auth, Action<string> setStatus)
+    public ShiftsAndPoliciesViewModel(
+        IDbContextFactory<BasmagyDbContext> dbFactory,
+        AuthService auth,
+        Action<string> setStatus,
+        Action<int>? onShiftSaved = null,
+        Action<int>? onPolicySaved = null)
     {
         _dbFactory = dbFactory;
         _auth = auth;
         _setStatus = setStatus;
+        _onShiftSaved = onShiftSaved;
+        _onPolicySaved = onPolicySaved;
 
         _auth.AuthStateChanged += OnAuthStateChanged;
 
@@ -387,8 +396,10 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase, IDisposable
             Details = $"{entity.Name} ({start:hh\\:mm} - {end:hh\\:mm})"
         });
         db.SaveChanges();
+        int savedShiftId = entity.Id;
         _setStatus($"تم حفظ الوردية: {entity.Name}");
         LoadData();
+        _onShiftSaved?.Invoke(savedShiftId);
     }
 
     private void LoadPolicyForm(PayrollPolicy p)
@@ -530,6 +541,16 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase, IDisposable
             AppDialog.ShowWarning("قيم معامل الإضافي والخصومات والحد الأدنى لا يمكن أن تكون سالبة.", "بيانات غير صالحة");
             return;
         }
+        if (HasDuplicateSlabLimits(LateSlabs))
+        {
+            AppDialog.ShowWarning("يوجد تكرار في حد الدقائق (حتى د) داخل شرائح التأخير. يرجى جعل كل شريحة بحد دقائق فريد.", "شرائح مكررة");
+            return;
+        }
+        if (HasDuplicateSlabLimits(EarlyLeaveSlabs))
+        {
+            AppDialog.ShowWarning("يوجد تكرار في حد الدقائق (حتى د) داخل شرائح الانصراف المبكر. يرجى جعل كل شريحة بحد دقائق فريد.", "شرائح مكررة");
+            return;
+        }
 
         using var db = _dbFactory.CreateDbContext();
         PayrollPolicy entity;
@@ -589,8 +610,21 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase, IDisposable
             Details = entity.Name
         });
         db.SaveChanges();
+        int savedPolicyId = entity.Id;
         _setStatus($"تم حفظ سياسة الخصم: {entity.Name}");
         LoadData();
+        _onPolicySaved?.Invoke(savedPolicyId);
+    }
+
+    private static bool HasDuplicateSlabLimits(IEnumerable<SlabRuleItem> items)
+    {
+        var seen = new HashSet<int>();
+        foreach (var s in items.Where(x => x.MaxMinutes > 0))
+        {
+            if (!seen.Add(s.MaxMinutes))
+                return true;
+        }
+        return false;
     }
 
     private static List<LateSlabRule> BuildOrderedSlabRules(IEnumerable<SlabRuleItem> items, int fallback1Max, int fallback2Max)

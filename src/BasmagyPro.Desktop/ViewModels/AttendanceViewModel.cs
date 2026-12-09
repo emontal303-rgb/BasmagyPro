@@ -193,9 +193,9 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
         {
             if (!IsInstallmentsSelected || AdjustmentAmount <= 0 || InstallmentsCount <= 0)
                 return string.Empty;
-            decimal perInstallment = PayrollEngine.RoundToNearest10(AdjustmentAmount / InstallmentsCount);
+            decimal perInstallment = Math.Round(AdjustmentAmount / InstallmentsCount, 2, MidpointRounding.AwayFromZero);
             string periodLabel = SelectedInstallmentPeriod == SalaryPeriod.Weekly ? "أسبوعياً" : "شهرياً";
-            return $"قيمة القسط: {perInstallment:N0} ({periodLabel} × {InstallmentsCount})";
+            return $"قيمة القسط: {perInstallment:N2} ({periodLabel} × {InstallmentsCount})";
         }
     }
 
@@ -336,7 +336,7 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
             if (a.Type == AdjustmentType.Advance)
             {
                 repaymentSummary = a.RepaymentMode == AdvanceRepaymentMode.Installments && a.InstallmentsCount > 1
-                    ? $"قسط {PayrollEngine.RoundToNearest10(a.Amount / a.InstallmentsCount):N0} × {a.InstallmentsCount} ({(a.InstallmentPeriod == SalaryPeriod.Weekly ? "أسبوعي" : "شهري")})"
+                    ? $"قسط {Math.Round(a.Amount / a.InstallmentsCount, 2):N2} × {a.InstallmentsCount} ({(a.InstallmentPeriod == SalaryPeriod.Weekly ? "أسبوعي" : "شهري")})"
                     : "خصم كامل";
                 statusText = a.IsSettled || a.RemainingAmount <= 0m ? "مكتملة" : "نشطة";
             }
@@ -379,14 +379,13 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
         bool isInstallments = isAdvance && SelectedRepaymentMode == AdvanceRepaymentMode.Installments;
         int installments = isInstallments ? Math.Max(2, InstallmentsCount) : 1;
 
-        decimal roundedAmount = PayrollEngine.RoundToNearest10(AdjustmentAmount);
         using var db = _dbFactory.CreateDbContext();
         db.SalaryAdjustments.Add(new SalaryAdjustment
         {
             EmployeeId = AdjustmentEmployee.Id,
             Date = DateOnly.FromDateTime(AdjustmentDate),
             Type = SelectedAdjustmentType,
-            Amount = roundedAmount,
+            Amount = AdjustmentAmount,
             RepaymentMode = isAdvance ? SelectedRepaymentMode : AdvanceRepaymentMode.FullNextPayroll,
             InstallmentPeriod = SelectedInstallmentPeriod,
             InstallmentsCount = installments,
@@ -567,6 +566,99 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
         _setStatus($"تم حساب الحضور للفترة ({from:yyyy-MM-dd} إلى {to:yyyy-MM-dd}) — {updatedCount} سجل.");
     }
 
+    /// <summary>
+    /// يعيد حساب جميع سجلات الحضور غير المعدّلة يدوياً فور تعديل الوردية أو السياسة أو بيانات موظف
+    /// </summary>
+    public int RecalculateExistingRecords(int? shiftId = null, int? policyId = null, int? employeeId = null)
+    {
+        using var db = _dbFactory.CreateDbContext();
+        var empQuery = db.Employees
+            .Include(e => e.Shift)
+            .Include(e => e.PayrollPolicy)
+            .AsNoTracking()
+            .Where(e => e.IsActive);
+
+        if (shiftId.HasValue)
+            empQuery = empQuery.Where(e => e.ShiftId == shiftId.Value);
+        if (policyId.HasValue)
+            empQuery = empQuery.Where(e => e.PayrollPolicyId == policyId.Value);
+        if (employeeId.HasValue)
+            empQuery = empQuery.Where(e => e.Id == employeeId.Value);
+
+        var employees = empQuery.ToList();
+        if (employees.Count == 0)
+            return 0;
+
+        var empIds = employees.Select(e => e.Id).ToHashSet();
+        var existingAttendances = db.DailyAttendances
+            .Where(a => empIds.Contains(a.EmployeeId))
+            .ToList();
+
+        if (existingAttendances.Count == 0)
+            return 0;
+
+        var minDate = existingAttendances.Min(a => a.WorkDate);
+        var maxDate = existingAttendances.Max(a => a.WorkDate);
+
+        var minTs = minDate.ToDateTime(TimeOnly.MinValue).AddDays(-1);
+        var maxTs = maxDate.ToDateTime(TimeOnly.MinValue).AddDays(2);
+        var deviceIds = employees.Select(e => e.DeviceUserId).ToHashSet();
+
+        var rawPunches = db.RawPunchLogs
+            .AsNoTracking()
+            .Where(p => deviceIds.Contains(p.DeviceUserId) && p.Timestamp >= minTs && p.Timestamp <= maxTs)
+            .ToList();
+
+        var leaves = db.LeaveRecords
+            .AsNoTracking()
+            .Where(l => empIds.Contains(l.EmployeeId) && l.Date >= minDate && l.Date <= maxDate)
+            .ToList();
+
+        var holidays = db.OfficialHolidays
+            .AsNoTracking()
+            .Where(h => h.Date >= minDate && h.Date <= maxDate)
+            .ToList();
+
+        var attByEmp = existingAttendances
+            .GroupBy(a => a.EmployeeId)
+            .ToDictionary(g => g.Key, g => g.ToDictionary(x => x.WorkDate));
+
+        int updatedCount = 0;
+        foreach (var emp in employees)
+        {
+            if (emp.Shift == null || emp.PayrollPolicy == null) continue;
+            if (!attByEmp.TryGetValue(emp.Id, out var empAttMap) || empAttMap.Count == 0) continue;
+
+            var empMinDate = empAttMap.Keys.Min();
+            var empMaxDate = empAttMap.Keys.Max();
+            var calculated = _engine.CalculateRange(emp, emp.Shift, emp.PayrollPolicy, rawPunches, leaves, empMinDate, empMaxDate, holidays);
+
+            foreach (var item in calculated)
+            {
+                if (!empAttMap.TryGetValue(item.WorkDate, out var existing))
+                    continue;
+                if (existing.IsManuallyEdited)
+                    continue;
+
+                existing.CheckIn = item.CheckIn;
+                existing.CheckOut = item.CheckOut;
+                existing.TotalPunchesCount = item.TotalPunchesCount;
+                existing.WorkedMinutes = item.WorkedMinutes;
+                existing.LateMinutes = item.LateMinutes;
+                existing.EarlyLeaveMinutes = item.EarlyLeaveMinutes;
+                existing.OvertimeMinutes = item.OvertimeMinutes;
+                existing.Status = item.Status;
+                updatedCount++;
+            }
+        }
+
+        if (updatedCount > 0)
+            db.SaveChanges();
+
+        LoadRecords();
+        return updatedCount;
+    }
+
     private void EditSelected()
     {
         if (!_auth.IsAdmin)
@@ -613,33 +705,12 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
 
         if (newIn.HasValue && newOut.HasValue && entity.Employee?.Shift != null && entity.Employee.PayrollPolicy != null)
         {
-            var shift = entity.Employee.Shift;
-            var policy = entity.Employee.PayrollPolicy;
-            entity.WorkedMinutes = (int)Math.Max(0, (newOut.Value - newIn.Value).TotalMinutes);
-
-            var (expectedStart, expectedEnd) = AttendanceEngine.GetExpectedShiftWindow(entity.WorkDate, shift);
-
             int permMins = db.LeaveRecords
                 .AsNoTracking()
                 .Where(l => l.EmployeeId == entity.EmployeeId && l.Date == entity.WorkDate && l.Type == LeaveType.Permission)
                 .Sum(l => Math.Max(0, l.PermissionMinutes));
 
-            var lateDiff = (int)(newIn.Value - expectedStart).TotalMinutes;
-            int usedForLate = lateDiff > 0 ? Math.Min(lateDiff, permMins) : 0;
-            lateDiff -= usedForLate;
-            int remainingPerm = permMins - usedForLate;
-            entity.LateMinutes = lateDiff > Math.Max(0, shift.GracePeriodMinutes) ? lateDiff : 0;
-
-            var earlyDiff = (int)(expectedEnd - newOut.Value).TotalMinutes;
-            if (earlyDiff > 0 && remainingPerm > 0)
-                earlyDiff = Math.Max(0, earlyDiff - remainingPerm);
-            entity.EarlyLeaveMinutes = earlyDiff > 0 ? earlyDiff : 0;
-
-            int requiredShiftMinutes = (int)Math.Round(Math.Max(1.0, shift.RequiredDailyHours) * 60.0);
-            var otDiff = (int)(newOut.Value - expectedEnd).TotalMinutes;
-            var netExtra = Math.Max(0, entity.WorkedMinutes - requiredShiftMinutes);
-            var effectiveOt = Math.Min(Math.Max(0, otDiff), netExtra);
-            entity.OvertimeMinutes = effectiveOt >= Math.Max(0, policy.OvertimeMinThresholdMinutes) ? effectiveOt : 0;
+            AttendanceEngine.ApplyMetrics(entity, entity.WorkDate, entity.Employee.Shift, entity.Employee.PayrollPolicy, permMins);
         }
         else
         {
@@ -979,32 +1050,32 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
         {
             FlowDirection = FlowDirection.RightToLeft,
             FontFamily = new FontFamily("Cairo, Segoe UI, Tahoma"),
-            FontSize = 12
+            FontSize = 11.5
         };
 
         var headerPara = new Paragraph
         {
-            Margin = new Thickness(0, 0, 0, 12),
+            Margin = new Thickness(0, 0, 0, 10),
             BorderBrush = Brushes.Black,
             BorderThickness = new Thickness(0, 0, 0, 1.5),
-            Padding = new Thickness(0, 0, 0, 8)
+            Padding = new Thickness(0, 0, 0, 6)
         };
         headerPara.Inlines.Add(new Run(companyName + "\n")
         {
-            FontSize = 17,
+            FontSize = 15,
             FontWeight = FontWeights.Bold,
             Foreground = Brushes.Black
         });
         headerPara.Inlines.Add(new Run($"سجل الحضور والانصراف — {scopeTitle}")
         {
-            FontSize = 12.5,
+            FontSize = 11,
             FontWeight = FontWeights.SemiBold,
             Foreground = Brushes.Black
         });
         doc.Blocks.Add(headerPara);
 
-        var table = new Table { CellSpacing = 0, BorderBrush = Brushes.Black, BorderThickness = new Thickness(1), FontSize = 11.5 };
-        double[] colWeights = { 0.55, 1.65, 1.05, 0.70, 0.70, 0.75, 0.65, 0.65, 0.65, 1.15, 1.30 };
+        var table = new Table { CellSpacing = 0, BorderBrush = Brushes.Black, BorderThickness = new Thickness(1), FontSize = 11 };
+        double[] colWeights = { 0.58, 1.85, 1.05, 0.68, 0.68, 0.74, 0.66, 0.66, 0.66, 1.20, 1.55 };
         double weightSum = colWeights.Sum();
         foreach (var w in colWeights)
             table.Columns.Add(new TableColumn { Width = new GridLength(contentWidth * (w / weightSum)) });
@@ -1021,14 +1092,11 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
             var align = (hi == 0 || (hi >= 2 && hi <= 8)) ? TextAlignment.Center : TextAlignment.Right;
             headerRow.Cells.Add(new TableCell(new Paragraph(new Run(headers[hi]))
             {
-                Margin = new Thickness(0),
+                Margin = new Thickness(3, 5, 3, 5),
                 FontWeight = FontWeights.Bold,
                 Foreground = Brushes.White,
                 TextAlignment = align
-            })
-            {
-                Padding = new Thickness(6, 5.5, 6, 5.5)
-            });
+            }));
         }
         headerGroup.Rows.Add(headerRow);
         table.RowGroups.Add(headerGroup);
@@ -1057,14 +1125,13 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
                 var align = (ci == 0 || (ci >= 2 && ci <= 8)) ? TextAlignment.Center : TextAlignment.Right;
                 tr.Cells.Add(new TableCell(new Paragraph(new Run(cells[ci]))
                 {
-                    Margin = new Thickness(0),
+                    Margin = new Thickness(3, 4.5, 3, 4.5),
                     Foreground = Brushes.Black,
                     TextAlignment = align
                 })
                 {
-                    Padding = new Thickness(6, 5, 6, 5),
                     BorderBrush = borderBrush,
-                    BorderThickness = new Thickness(0, 0, 0, 0.6)
+                    BorderThickness = new Thickness(0, 0, 0, 0.5)
                 });
             }
             bodyGroup.Rows.Add(tr);

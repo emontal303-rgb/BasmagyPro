@@ -287,7 +287,11 @@ public class SettingsAndBackupViewModel : ViewModelBase, IDisposable
         if (result.IsUpdateAvailable)
         {
             IsUpdateAvailable = true;
-            UpdateStatusText = $"يتوفر إصدار جديد: v{result.LatestVersion} (جاهز للتحميل والتثبيت)";
+            string sizeLabel = result.AssetSizeBytes.HasValue && result.AssetSizeBytes.Value > 0
+                ? $" — {result.AssetSizeBytes.Value / (1024.0 * 1024.0):N1} MB"
+                : string.Empty;
+            string modeLabel = result.IsDeltaUpdate ? "تحديث تفاضلي سريع" : "جاهز للتحميل والتثبيت";
+            UpdateStatusText = $"يتوفر إصدار جديد: v{result.LatestVersion} ({modeLabel}{sizeLabel})";
         }
         else
         {
@@ -345,9 +349,14 @@ public class SettingsAndBackupViewModel : ViewModelBase, IDisposable
         {
             bool launched = await _updateService.DownloadAndInstallAsync(_latestUpdateResult);
             if (launched)
-                System.Windows.Application.Current.Shutdown();
+            {
+                if (_latestUpdateResult.VelopackUpdateInfo == null)
+                    System.Windows.Application.Current.Shutdown();
+            }
             else
+            {
                 UpdateStatusText = "تم فتح صفحة التحميل في المتصفح.";
+            }
         }
         catch (Exception ex)
         {

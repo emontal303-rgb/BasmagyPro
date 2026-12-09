@@ -21,24 +21,32 @@ public class UpdateCheckResult
     public string? ReleaseNotes { get; set; }
     public string? ErrorMessage { get; set; }
     internal UpdateInfo? VelopackUpdateInfo { get; set; }
+    internal bool UsedSimpleWebFallback { get; set; }
 }
 
 public class GitHubUpdateService
 {
+    private const string RepoUrl = "https://github.com/emontal303-rgb/BasmagyPro";
     private const string LatestDownloadBaseUrl = "https://github.com/emontal303-rgb/BasmagyPro/releases/latest/download";
     private const string LatestReleaseApiUrl = "https://api.github.com/repos/emontal303-rgb/BasmagyPro/releases/latest";
 
-    private static readonly HttpClient Http = CreateHttpClient();
+    private static readonly HttpClient ApiHttp = CreateHttpClient(TimeSpan.FromSeconds(15));
+    private static readonly HttpClient DownloadHttp = CreateHttpClient(Timeout.InfiniteTimeSpan);
 
-    private static HttpClient CreateHttpClient()
+    private static HttpClient CreateHttpClient(TimeSpan timeout)
     {
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        var client = new HttpClient { Timeout = timeout };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("BasmagyPro-Updater/1.0");
         client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
         return client;
     }
 
-    private static UpdateManager CreateVelopackManager()
+    private static UpdateManager CreateGithubVelopackManager()
+    {
+        return new UpdateManager(new GithubSource(RepoUrl, null, false));
+    }
+
+    private static UpdateManager CreateSimpleWebVelopackManager()
     {
         return new UpdateManager(new SimpleWebSource(LatestDownloadBaseUrl));
     }
@@ -49,56 +57,109 @@ public class GitHubUpdateService
         return v != null ? $"{v.Major}.{v.Minor}.{v.Build}" : "1.0.0";
     }
 
+    /// <summary>
+    /// يمنع ظهور أيقونتين مكررتين على سطح المكتب عند الترقية من المثبّت القديم (Inno Setup في Public Desktop) إلى Velopack (في User Desktop).
+    /// </summary>
+    public static void CleanupLegacyDesktopDuplicates()
+    {
+        try
+        {
+            var mgr = CreateSimpleWebVelopackManager();
+            if (!mgr.IsInstalled)
+                return;
+
+            string userDesktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+            string publicDesktop = Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory);
+            if (string.IsNullOrWhiteSpace(userDesktop) || string.IsNullOrWhiteSpace(publicDesktop))
+                return;
+
+            string userShortcut = Path.Combine(userDesktop, "Basmagy Pro.lnk");
+            string publicShortcut = Path.Combine(publicDesktop, "Basmagy Pro.lnk");
+
+            // إذا وُجد اختصار Velopack الشخصي واختصار Inno Setup العام معاً، نحذف العام لمنع التكرار
+            if (File.Exists(userShortcut) && File.Exists(publicShortcut))
+            {
+                try { File.Delete(publicShortcut); } catch { }
+            }
+        }
+        catch
+        {
+            // تجاهل أي خطأ صلاحيات في مجلد Public Desktop
+        }
+    }
+
     public async Task<UpdateCheckResult> CheckForUpdatesAsync()
     {
         string currentStr = GetCurrentVersionString();
         var currentVer = ParseVersion(currentStr) ?? new Version(1, 0, 0);
 
-        // 1) المسار الأساسي: التحديثات التفاضلية عبر Velopack (يحمّل الفرق فقط بدون حدود API)
-        var mgr = CreateVelopackManager();
-        if (mgr.IsInstalled)
+        // 1) المسار الأساسي: التحديثات التفاضلية عبر Velopack (يحمّل فرق التحديثات المتسلسلة فقط عبر GithubSource، مع بديل SimpleWebSource)
+        var githubMgr = CreateGithubVelopackManager();
+        if (githubMgr.IsInstalled)
         {
+            UpdateInfo? vpInfo = null;
+            bool usedFallback = false;
+            Exception? lastError = null;
+
             try
             {
-                var vpInfo = await mgr.CheckForUpdatesAsync();
-                if (vpInfo != null)
-                {
-                    var targetVer = vpInfo.TargetFullRelease.Version;
-                    long deltaSize = vpInfo.DeltasToTarget?.Sum(d => d.Size) ?? 0;
-                    bool hasDelta = deltaSize > 0 && vpInfo.DeltasToTarget?.Length > 0;
-
-                    return new UpdateCheckResult
-                    {
-                        IsUpdateAvailable = true,
-                        IsDeltaUpdate = hasDelta,
-                        CurrentVersion = currentStr,
-                        LatestVersion = $"{targetVer.Major}.{targetVer.Minor}.{targetVer.Patch}",
-                        AssetSizeBytes = hasDelta ? deltaSize : vpInfo.TargetFullRelease.Size,
-                        VelopackUpdateInfo = vpInfo
-                    };
-                }
-
-                return new UpdateCheckResult
-                {
-                    IsUpdateAvailable = false,
-                    CurrentVersion = currentStr,
-                    LatestVersion = currentStr
-                };
+                vpInfo = await githubMgr.CheckForUpdatesAsync();
             }
             catch (Exception ex)
             {
+                lastError = ex;
+                try
+                {
+                    var webMgr = CreateSimpleWebVelopackManager();
+                    vpInfo = await webMgr.CheckForUpdatesAsync();
+                    usedFallback = true;
+                    lastError = null;
+                }
+                catch (Exception ex2)
+                {
+                    lastError = ex2;
+                }
+            }
+
+            if (lastError != null)
+            {
                 return new UpdateCheckResult
                 {
                     CurrentVersion = currentStr,
-                    ErrorMessage = $"تعذر التحقق من التحديثات التفاضلية: {ex.Message}"
+                    ErrorMessage = $"تعذر التحقق من التحديثات التفاضلية: {lastError.Message}"
                 };
             }
+
+            if (vpInfo != null)
+            {
+                var targetVer = vpInfo.TargetFullRelease.Version;
+                long deltaSize = vpInfo.DeltasToTarget?.Sum(d => d.Size) ?? 0;
+                bool hasDelta = deltaSize > 0 && vpInfo.DeltasToTarget?.Length > 0;
+
+                return new UpdateCheckResult
+                {
+                    IsUpdateAvailable = true,
+                    IsDeltaUpdate = hasDelta,
+                    CurrentVersion = currentStr,
+                    LatestVersion = $"{targetVer.Major}.{targetVer.Minor}.{targetVer.Patch}",
+                    AssetSizeBytes = hasDelta ? deltaSize : vpInfo.TargetFullRelease.Size,
+                    VelopackUpdateInfo = vpInfo,
+                    UsedSimpleWebFallback = usedFallback
+                };
+            }
+
+            return new UpdateCheckResult
+            {
+                IsUpdateAvailable = false,
+                CurrentVersion = currentStr,
+                LatestVersion = currentStr
+            };
         }
 
         // 2) المسار الاحتياطي للنسخ المحمولة أو المثبتة بالطريقة القديمة
         try
         {
-            using var response = await Http.GetAsync(LatestReleaseApiUrl);
+            using var response = await ApiHttp.GetAsync(LatestReleaseApiUrl);
             if (!response.IsSuccessStatusCode)
             {
                 return new UpdateCheckResult
@@ -135,7 +196,8 @@ public class GitHubUpdateService
                     if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(dl))
                         continue;
 
-                    if (name.Equals("BasmagyPro_Setup.exe", StringComparison.OrdinalIgnoreCase))
+                    if (name.Equals("BasmagyPro-win-Setup.exe", StringComparison.OrdinalIgnoreCase) ||
+                        name.Equals("BasmagyPro_Setup.exe", StringComparison.OrdinalIgnoreCase))
                     {
                         downloadUrl = dl;
                         assetName = name;
@@ -179,10 +241,13 @@ public class GitHubUpdateService
         IProgress<(int Percent, long DownloadedBytes, long? TotalBytes)>? progress = null,
         CancellationToken cancellationToken = default)
     {
-        // 1) تطبيق التحديث التفاضلي (Delta) وإعادة التشغيل تلقائياً
+        // 1) تطبيق التحديث التفاضلي (Delta) وإعادة التشغيل تلقائياً بدون إنشاء نسخة ثانية
         if (update.VelopackUpdateInfo != null)
         {
-            var mgr = CreateVelopackManager();
+            var mgr = update.UsedSimpleWebFallback
+                ? CreateSimpleWebVelopackManager()
+                : CreateGithubVelopackManager();
+
             long? total = update.AssetSizeBytes;
             await mgr.DownloadUpdatesAsync(update.VelopackUpdateInfo, pct =>
             {
@@ -196,7 +261,7 @@ public class GitHubUpdateService
             return true;
         }
 
-        // 2) المسار الاحتياطي (تحميل ملف التثبيت الكامل)
+        // 2) المسار الاحتياطي للانتقال إلى مثبّت Velopack
         if (string.IsNullOrWhiteSpace(update.DownloadUrl))
         {
             if (!string.IsNullOrWhiteSpace(update.ReleasePageUrl))
@@ -213,7 +278,7 @@ public class GitHubUpdateService
 
         try
         {
-            using var response = await Http.GetAsync(update.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            using var response = await DownloadHttp.GetAsync(update.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             response.EnsureSuccessStatusCode();
             long? totalBytes = response.Content.Headers.ContentLength ?? update.AssetSizeBytes;
             await using var contentStream = await response.Content.ReadAsStreamAsync(cancellationToken);

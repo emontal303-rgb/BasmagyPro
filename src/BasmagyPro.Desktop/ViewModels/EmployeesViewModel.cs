@@ -1,6 +1,5 @@
 using System.Collections.ObjectModel;
 using System.Windows.Input;
-using BasmagyPro.Application.Services;
 using BasmagyPro.Desktop.Services;
 using BasmagyPro.Domain.Entities;
 using BasmagyPro.Domain.Enums;
@@ -15,6 +14,7 @@ public class EmployeesViewModel : ViewModelBase, IDisposable
     private readonly AuthService _auth;
     private readonly Action<string> _setStatus;
     private readonly Action? _onEmployeesRegistered;
+    private readonly Action<int>? _onEmployeeSaved;
 
     public ObservableCollection<Employee> Employees { get; } = new();
     public ObservableCollection<Shift> Shifts { get; } = new();
@@ -93,12 +93,14 @@ public class EmployeesViewModel : ViewModelBase, IDisposable
         IDbContextFactory<BasmagyDbContext> dbFactory,
         AuthService auth,
         Action<string> setStatus,
-        Action? onEmployeesRegistered = null)
+        Action? onEmployeesRegistered = null,
+        Action<int>? onEmployeeSaved = null)
     {
         _dbFactory = dbFactory;
         _auth = auth;
         _setStatus = setStatus;
         _onEmployeesRegistered = onEmployeesRegistered;
+        _onEmployeeSaved = onEmployeeSaved;
 
         _auth.AuthStateChanged += OnAuthStateChanged;
 
@@ -286,18 +288,18 @@ public class EmployeesViewModel : ViewModelBase, IDisposable
         entity.Phone = Phone.Trim();
         entity.IsActive = IsActive;
         entity.SalaryPeriod = SelectedPolicy.SalaryPeriod;
-        decimal roundedSalary = PayrollEngine.RoundToNearest10(BaseSalary);
-        BaseSalary = roundedSalary;
-        entity.BaseSalary = roundedSalary;
+        entity.BaseSalary = BaseSalary;
         entity.WorkingDaysPerPeriod = Math.Max(1, SelectedPolicy.WorkingDaysPerPeriod);
         entity.CalculationMethod = SelectedPolicy.CalculationMethod;
         entity.ShiftId = SelectedShift.Id;
         entity.PayrollPolicyId = SelectedPolicy.Id;
 
         db.SaveChanges();
+        int savedEmployeeId = entity.Id;
         _setStatus($"تم حفظ بيانات الموظف: {entity.ArabicName} (كود {entity.DeviceUserId}).");
         LoadData();
         ResetForm();
+        _onEmployeeSaved?.Invoke(savedEmployeeId);
     }
 
     private void ToggleActive()

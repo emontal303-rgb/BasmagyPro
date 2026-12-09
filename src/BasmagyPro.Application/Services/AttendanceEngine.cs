@@ -6,6 +6,12 @@ namespace BasmagyPro.Application.Services;
 public class AttendanceEngine
 {
     /// <summary>
+    /// توحيد الطابع الزمني على مستوى الدقيقة (HH:mm) لمنع أخطاء بتر الثواني عند حدود الشرائح وفترة السماح
+    /// </summary>
+    public static DateTime TruncateToMinute(DateTime dt) =>
+        new(dt.Year, dt.Month, dt.Day, dt.Hour, dt.Minute, 0, dt.Kind);
+
+    /// <summary>
     /// يحسب يوم العمل الذكي: أي بصمة قبل الحد الفاصل (مثلاً 06:00 صباحاً) تُنسب ليوم العمل السابق
     /// </summary>
     public DateOnly GetSmartWorkDate(DateTime punchTime, TimeSpan dayCutoffTime)
@@ -31,6 +37,60 @@ public class AttendanceEngine
         return (expectedStart, expectedEnd);
     }
 
+    /// <summary>
+    /// مصدر الحقيقة الموحّد لحساب ساعات العمل والتأخير والانصراف المبكر والإضافي (للحساب التلقائي والتعديل اليدوي معاً).
+    /// الحضور المبكر قبل بداية الوردية يُحتسب بدءاً من وقت البداية الرسمي دون أي إضافي؛ الإضافي يُحتسب فقط بعد نهاية الوردية الرسمية وبعد استيفاء الساعات المطلوبة.
+    /// </summary>
+    public static void ApplyMetrics(
+        DailyAttendance daily,
+        DateOnly workDate,
+        Shift shift,
+        PayrollPolicy policy,
+        int permissionMinutes = 0)
+    {
+        if (!daily.CheckIn.HasValue || !daily.CheckOut.HasValue)
+        {
+            daily.WorkedMinutes = 0;
+            daily.LateMinutes = 0;
+            daily.EarlyLeaveMinutes = 0;
+            daily.OvertimeMinutes = 0;
+            return;
+        }
+
+        int requiredShiftMinutes = (int)Math.Round(Math.Max(1.0, shift.RequiredDailyHours) * 60.0);
+        int overtimeThreshold = Math.Max(0, policy.OvertimeMinThresholdMinutes);
+        int permMins = Math.Max(0, permissionMinutes);
+
+        var (expectedStart, expectedEnd) = GetExpectedShiftWindow(workDate, shift);
+        var checkInMin = TruncateToMinute(daily.CheckIn.Value);
+        var checkOutMin = TruncateToMinute(daily.CheckOut.Value);
+        var expectedStartMin = TruncateToMinute(expectedStart);
+        var expectedEndMin = TruncateToMinute(expectedEnd);
+
+        // الحضور المبكر قبل ميعاد البداية الرسمي يُحتسب من بداية الوردية دون أي إضافي
+        var effectiveCheckIn = checkInMin < expectedStartMin ? expectedStartMin : checkInMin;
+        daily.WorkedMinutes = (int)Math.Max(0, (checkOutMin - effectiveCheckIn).TotalMinutes);
+
+        // حساب التأخير مع خصم دقائق الإذن ومراعاة فترة السماح
+        var lateDiff = (int)(checkInMin - expectedStartMin).TotalMinutes;
+        int usedForLate = lateDiff > 0 ? Math.Min(lateDiff, permMins) : 0;
+        lateDiff -= usedForLate;
+        int remainingPerm = permMins - usedForLate;
+        daily.LateMinutes = lateDiff > Math.Max(0, shift.GracePeriodMinutes) ? lateDiff : 0;
+
+        // حساب الانصراف المبكر مع الاستفادة من بقية دقائق الإذن
+        var earlyDiff = (int)(expectedEndMin - checkOutMin).TotalMinutes;
+        if (earlyDiff > 0 && remainingPerm > 0)
+            earlyDiff = Math.Max(0, earlyDiff - remainingPerm);
+        daily.EarlyLeaveMinutes = earlyDiff > 0 ? earlyDiff : 0;
+
+        // الإضافي يُحتسب فقط بعد نهاية الوردية الرسمية وبعد استيفاء ساعات العمل المطلوبة للوردية
+        var overtimeDiff = (int)(checkOutMin - expectedEndMin).TotalMinutes;
+        var netExtraOverShift = Math.Max(0, daily.WorkedMinutes - requiredShiftMinutes);
+        var effectiveOvertime = Math.Min(Math.Max(0, overtimeDiff), netExtraOverShift);
+        daily.OvertimeMinutes = effectiveOvertime >= overtimeThreshold ? effectiveOvertime : 0;
+    }
+
     public List<DailyAttendance> CalculateRange(
         Employee employee,
         Shift shift,
@@ -54,7 +114,6 @@ public class AttendanceEngine
             .ToDictionary(g => g.Key, g => g.ToList());
 
         var holidaySet = holidays?.Select(h => h.Date).ToHashSet() ?? new HashSet<DateOnly>();
-        int requiredShiftMinutes = (int)Math.Round(Math.Max(1.0, shift.RequiredDailyHours) * 60.0);
         int overtimeThreshold = Math.Max(0, policy.OvertimeMinThresholdMinutes);
 
         for (var date = fromDate; date <= toDate; date = date.AddDays(1))
@@ -75,7 +134,9 @@ public class AttendanceEngine
                     if (holidayPunches.Count >= 2)
                     {
                         daily.CheckOut = holidayPunches.Last().Timestamp;
-                        daily.WorkedMinutes = (int)Math.Max(0, (daily.CheckOut.Value - daily.CheckIn.Value).TotalMinutes);
+                        var inMin = TruncateToMinute(daily.CheckIn.Value);
+                        var outMin = TruncateToMinute(daily.CheckOut.Value);
+                        daily.WorkedMinutes = (int)Math.Max(0, (outMin - inMin).TotalMinutes);
                         daily.OvertimeMinutes = daily.WorkedMinutes >= overtimeThreshold ? daily.WorkedMinutes : 0;
                     }
                 }
@@ -112,13 +173,6 @@ public class AttendanceEngine
             daily.CheckOut = punches.Last().Timestamp;
             daily.Status = AttendanceStatus.Present;
 
-            // حساب بداية ونهاية الوردية المتوقعة (شاملاً الورديات الليلية وبعد منتصف الليل)
-            var (expectedStart, expectedEnd) = GetExpectedShiftWindow(date, shift);
-
-            // إذا حضر الموظف مبكراً قبل ميعاد البداية الرسمي، تُحتسب ساعات العمل بدءاً من ميعاد البداية الفعلي للوردية
-            var effectiveCheckIn = daily.CheckIn.Value < expectedStart ? expectedStart : daily.CheckIn.Value;
-            daily.WorkedMinutes = (int)Math.Max(0, (daily.CheckOut.Value - effectiveCheckIn).TotalMinutes);
-
             int permMins = 0;
             if (leaveMap.TryGetValue(date, out var permLeaves))
             {
@@ -127,25 +181,7 @@ public class AttendanceEngine
                     .Sum(l => Math.Max(0, l.PermissionMinutes));
             }
 
-            // حساب التأخير مع خصم دقائق الإذن
-            var lateDiff = (int)(daily.CheckIn.Value - expectedStart).TotalMinutes;
-            int usedForLate = lateDiff > 0 ? Math.Min(lateDiff, permMins) : 0;
-            lateDiff -= usedForLate;
-            int remainingPerm = permMins - usedForLate;
-            daily.LateMinutes = lateDiff > Math.Max(0, shift.GracePeriodMinutes) ? lateDiff : 0;
-
-            // حساب الانصراف المبكر مع الاستفادة من بقية دقائق الإذن
-            var earlyDiff = (int)(expectedEnd - daily.CheckOut.Value).TotalMinutes;
-            if (earlyDiff > 0 && remainingPerm > 0)
-                earlyDiff = Math.Max(0, earlyDiff - remainingPerm);
-            daily.EarlyLeaveMinutes = earlyDiff > 0 ? earlyDiff : 0;
-
-            // حساب الإضافي فقط بعد استيفاء ساعات العمل المطلوبة للوردية
-            var overtimeDiff = (int)(daily.CheckOut.Value - expectedEnd).TotalMinutes;
-            var netExtraOverShift = Math.Max(0, daily.WorkedMinutes - requiredShiftMinutes);
-            var effectiveOvertime = Math.Min(Math.Max(0, overtimeDiff), netExtraOverShift);
-            daily.OvertimeMinutes = effectiveOvertime >= overtimeThreshold ? effectiveOvertime : 0;
-
+            ApplyMetrics(daily, date, shift, policy, permMins);
             results.Add(daily);
         }
 

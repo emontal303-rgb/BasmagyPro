@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Media;
 using BasmagyPro.Desktop.Services;
 
 namespace BasmagyPro.Desktop.Views;
@@ -17,6 +18,29 @@ public partial class UpdateAvailableDialog : Window
 
         CurrentVersionText.Text = update.CurrentVersion;
         LatestVersionText.Text = $"v{update.LatestVersion}";
+
+        string sizeText = update.AssetSizeBytes.HasValue && update.AssetSizeBytes.Value > 0
+            ? $" ({update.AssetSizeBytes.Value / (1024.0 * 1024.0):N1} MB)"
+            : string.Empty;
+
+        if (update.IsDeltaUpdate)
+        {
+            UpdateTypeText.Text = $"تحديث تفاضلي سريع — سيتم تحميل فرق التحديثات فقط{sizeText} وتحديث النسخة الحالية مباشرة";
+        }
+        else if (update.VelopackUpdateInfo != null)
+        {
+            UpdateTypeText.Text = $"تحديث مباشر للنسخة الحالية{sizeText} بدون إنشاء نسخة إضافية";
+            UpdateTypeBadge.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#EFF6FF"));
+            UpdateTypeBadge.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#BFDBFE"));
+            UpdateTypeText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1E40AF"));
+        }
+        else
+        {
+            UpdateTypeText.Text = $"حزمة التثبيت الكاملة{sizeText} (بعد هذا التثبيت ستعمل جميع التحديثات القادمة بتحميل الفرق فقط)";
+            UpdateTypeBadge.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FFFBEB"));
+            UpdateTypeBadge.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FDE68A"));
+            UpdateTypeText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#92400E"));
+        }
     }
 
     private async void Install_Click(object sender, RoutedEventArgs e)
@@ -32,7 +56,9 @@ public partial class UpdateAvailableDialog : Window
         ErrorText.Visibility = Visibility.Collapsed;
         DownloadProgressBar.Value = 0;
         DownloadPercentText.Text = "0%";
-        DownloadStatusText.Text = "جارٍ بدء تحميل التحديث...";
+        DownloadStatusText.Text = _update.IsDeltaUpdate
+            ? "جارٍ بدء تحميل فرق التحديثات..."
+            : "جارٍ بدء تحميل التحديث...";
         DownloadProgressPanel.Visibility = Visibility.Visible;
 
         try

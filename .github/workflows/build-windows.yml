@@ -48,7 +48,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path Release_vp | Out-Null
           try {
-            vpk download github --repoUrl "https://github.com/emontal303-rgb/BasmagyPro" --token "${{ secrets.GITHUB_TOKEN }}" --outputDir Release_vp
+            vpk download github --repoUrl "https://github.com/emontal303-rgb/BasmagyPro" --token "${{ secrets.GITHUB_TOKEN }}" --channel win --outputDir Release_vp
           } catch {
             Write-Host "No previous Velopack release found; creating full package."
           }
@@ -56,9 +56,11 @@ jobs:
       - name: Pack Velopack Setup & Delta Packages
         shell: pwsh
         run: |
+          $ver = "${{ steps.version.outputs.ver }}"
           vpk pack `
             --packId BasmagyPro `
-            --packVersion "${{ steps.version.outputs.ver }}" `
+            --packVersion "$ver" `
+            --channel win `
             --packDir publish_vp `
             --mainExe BasmagyPro.Desktop.exe `
             --icon src/BasmagyPro.Desktop/Resources/Icons/app_icon.ico `
@@ -66,20 +68,33 @@ jobs:
             --outputDir Release_vp
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          if (Test-Path "Release_vp/BasmagyPro-win-Setup.exe") {
-            Copy-Item "Release_vp/BasmagyPro-win-Setup.exe" "Release_vp/BasmagyPro_Setup.exe" -Force
+          # تجهيز مجلد رفع نظيف يحتوي فقط على ملفات الإصدار الجديد + ملفات الدلتا وملف releases.win.json
+          New-Item -ItemType Directory -Force -Path Release_upload | Out-Null
+          Get-ChildItem "Release_vp" -File | Where-Object {
+            $_.Name -eq "releases.win.json" -or
+            $_.Name -eq "RELEASES" -or
+            $_.Name -eq "BasmagyPro-win-Setup.exe" -or
+            $_.Name -eq "BasmagyPro-win-Portable.zip" -or
+            $_.Name -like "BasmagyPro-$ver-*.nupkg"
+          } | Copy-Item -Destination "Release_upload" -Force
+
+          if (Test-Path "Release_upload/BasmagyPro-win-Setup.exe") {
+            Copy-Item "Release_upload/BasmagyPro-win-Setup.exe" "Release_upload/BasmagyPro_Setup.exe" -Force
           }
+
+          Write-Host "Files prepared for GitHub Release:"
+          Get-ChildItem "Release_upload" | Format-Table Name, Length
 
       - name: Upload Release Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: BasmagyPro-${{ steps.version.outputs.tag }}
-          path: Release_vp/*
+          path: Release_upload/*
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           name: Basmagy Pro ${{ steps.version.outputs.tag }}
-          files: Release_vp/*
+          files: Release_upload/*
           generate_release_notes: true

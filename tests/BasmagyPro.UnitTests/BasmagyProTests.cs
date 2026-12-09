@@ -495,4 +495,67 @@ public class BasmagyProTests
         Assert.False(lateEvening.CrossesMidnight);
         Assert.True(overnight.CrossesMidnight);
     }
+
+    [Fact]
+    public void AttendanceEngine_EarlyCheckIn_ShouldNeverCountAsOvertime_AndOnlyCountAfterOfficialShiftEnd()
+    {
+        var engine = new AttendanceEngine();
+        var shift = new Shift
+        {
+            StartTime = new TimeSpan(12, 0, 0),
+            EndTime = new TimeSpan(23, 30, 0),
+            DayCutoffTime = new TimeSpan(6, 0, 0),
+            RequiredDailyHours = 11.5,
+            GracePeriodMinutes = 15
+        };
+        var policy = new PayrollPolicy { OvertimeMinThresholdMinutes = 30 };
+        var emp = new Employee { Id = 9, DeviceUserId = 9 };
+
+        var d1 = new DateOnly(2026, 12, 5);
+        var d2 = new DateOnly(2026, 12, 6);
+
+        var punches = new[]
+        {
+            // حضور مبكر جداً (قبل الموعد بساعتين) وانصراف في الموعد -> ساعات العمل = 11.5 س فقط، والإضافي = 0
+            new RawPunchLog { DeviceUserId = 9, Timestamp = new DateTime(2026, 12, 5, 10, 0, 0) },
+            new RawPunchLog { DeviceUserId = 9, Timestamp = new DateTime(2026, 12, 5, 23, 30, 0) },
+            // حضور مبكر بساعة وبقاء 45 دقيقة بعد نهاية الوردية الرسمية -> الإضافي = 45 دقيقة فقط (بعد 23:30)
+            new RawPunchLog { DeviceUserId = 9, Timestamp = new DateTime(2026, 12, 6, 11, 0, 0) },
+            new RawPunchLog { DeviceUserId = 9, Timestamp = new DateTime(2026, 12, 7, 0, 15, 40) }
+        };
+
+        var daily = engine.CalculateRange(emp, shift, policy, punches, Array.Empty<LeaveRecord>(), d1, d2);
+        Assert.Equal(690, daily[0].WorkedMinutes);
+        Assert.Equal(0, daily[0].OvertimeMinutes);
+
+        Assert.Equal(735, daily[1].WorkedMinutes);
+        Assert.Equal(45, daily[1].OvertimeMinutes);
+    }
+
+    [Fact]
+    public void AttendanceEngine_MinuteTruncation_ShouldKeepEarlyLeaveExactOnMinuteBoundary()
+    {
+        var engine = new AttendanceEngine();
+        var shift = new Shift
+        {
+            StartTime = new TimeSpan(12, 0, 0),
+            EndTime = new TimeSpan(23, 30, 0),
+            DayCutoffTime = new TimeSpan(6, 0, 0),
+            RequiredDailyHours = 11.5,
+            GracePeriodMinutes = 15
+        };
+        var policy = new PayrollPolicy { OvertimeMinThresholdMinutes = 30 };
+        var emp = new Employee { Id = 10, DeviceUserId = 10 };
+        var d1 = new DateOnly(2026, 12, 6);
+
+        var punches = new[]
+        {
+            new RawPunchLog { DeviceUserId = 10, Timestamp = new DateTime(2026, 12, 6, 11, 58, 34) },
+            new RawPunchLog { DeviceUserId = 10, Timestamp = new DateTime(2026, 12, 6, 22, 30, 12) }
+        };
+
+        var daily = engine.CalculateRange(emp, shift, policy, punches, Array.Empty<LeaveRecord>(), d1, d1);
+        Assert.Equal(60, daily[0].EarlyLeaveMinutes); // 22:30 vs 23:30 = 60m exact (not truncated to 59m)
+        Assert.Equal(0, daily[0].LateMinutes);
+    }
 }

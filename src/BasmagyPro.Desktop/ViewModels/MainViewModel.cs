@@ -152,8 +152,8 @@ public class MainViewModel : ViewModelBase, IDisposable
         NavigateSettingsCommand = new RelayCommand(_ => { CurrentView = _settingsVm!; ActiveSection = "Settings"; _settingsVm!.LoadData(); });
 
         _dashboardVm = new DashboardViewModel(_dbFactory, ImportUsbCommand, AutoImportUsbCommand, NavigateEmployeesCommand, NavigateAttendanceCommand, OpenEmployeeSettings);
-        _employeesVm = new EmployeesViewModel(_dbFactory, _auth, setStatus, SyncAttendanceFromRawPunches);
-        _shiftsVm = new ShiftsAndPoliciesViewModel(_dbFactory, _auth, setStatus);
+        _employeesVm = new EmployeesViewModel(_dbFactory, _auth, setStatus, SyncAttendanceFromRawPunches, OnEmployeeChanged);
+        _shiftsVm = new ShiftsAndPoliciesViewModel(_dbFactory, _auth, setStatus, OnShiftChanged, OnPolicyChanged);
         _attendanceVm = new AttendanceViewModel(_dbFactory, attendanceEngine, excelService, pdfService, _auth, setStatus);
         _payrollVm = new PayrollViewModel(_dbFactory, payrollEngine, excelService, pdfService, _auth, setStatus, CalculateAttendanceForRange, () => _attendanceVm.LoadData());
         _settingsVm = new SettingsAndBackupViewModel(_dbFactory, _backup, cacheService, _auth, setStatus, OpenSwitchUserDialog, OnFactoryReset, OnDatabaseRestored, scale => UiScale = scale);
@@ -334,6 +334,33 @@ public class MainViewModel : ViewModelBase, IDisposable
         _attendanceVm.FromDate = from;
         _attendanceVm.ToDate = to;
         _attendanceVm.CalculateAttendance();
+    }
+
+    private void OnShiftChanged(int shiftId)
+    {
+        int updated = _attendanceVm.RecalculateExistingRecords(shiftId: shiftId);
+        _payrollVm.RefreshIfLoaded();
+        _dashboardVm.RefreshCounts();
+        if (updated > 0)
+            StatusMessage = $"تم تحديث الوردية وإعادة حساب ({updated}) سجل حضور وتحديث الرواتب تلقائياً.";
+    }
+
+    private void OnPolicyChanged(int policyId)
+    {
+        int updated = _attendanceVm.RecalculateExistingRecords(policyId: policyId);
+        _payrollVm.RefreshIfLoaded();
+        _dashboardVm.RefreshCounts();
+        if (updated > 0)
+            StatusMessage = $"تم تحديث السياسة وإعادة حساب ({updated}) سجل حضور وتحديث الرواتب تلقائياً.";
+    }
+
+    private void OnEmployeeChanged(int employeeId)
+    {
+        int updated = _attendanceVm.RecalculateExistingRecords(employeeId: employeeId);
+        _payrollVm.RefreshIfLoaded();
+        _dashboardVm.RefreshCounts();
+        if (updated > 0)
+            StatusMessage = $"تم تحديث بيانات الموظف وإعادة حساب ({updated}) سجل حضور وتحديث الرواتب تلقائياً.";
     }
 
     private void OnFactoryReset()
