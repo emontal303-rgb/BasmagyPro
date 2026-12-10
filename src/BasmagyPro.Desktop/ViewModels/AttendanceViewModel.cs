@@ -1084,10 +1084,10 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
         var target = GetTargetRecordsForExportOrPrint();
         if (target.Count == 0) return;
 
-        var (companyName, _) = GetCompanyInfo();
+        var (companyName, logoPath) = GetCompanyInfo();
         var scopeTitle = BuildReportScopeTitle(target);
         PrintPreviewDialog.ShowPreview(
-            contentWidth => BuildAttendancePrintDocument(target, companyName, scopeTitle, contentWidth),
+            contentWidth => BuildAttendancePrintDocument(target, companyName, logoPath, scopeTitle, contentWidth),
             "سجل الحضور والانصراف",
             defaultLandscape: true);
         _setStatus($"تم فتح معاينة طباعة سجل الحضور ({target.Count} سجل).");
@@ -1096,6 +1096,7 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
     private static FlowDocument BuildAttendancePrintDocument(
         IReadOnlyCollection<DailyAttendance> rows,
         string companyName,
+        string? logoPath,
         string scopeTitle,
         double contentWidth)
     {
@@ -1116,7 +1117,7 @@ public class AttendanceViewModel : ViewModelBase, IDisposable
         {
             subtitle = $"سجل الحضور والانصراف — {scopeTitle}";
         }
-        doc.Blocks.Add(PrintDocumentHelper.CreateCenteredReportHeader(companyName, subtitle));
+        doc.Blocks.Add(PrintDocumentHelper.CreateCenteredReportHeader(companyName, subtitle, logoPath, contentWidth));
 
         // إخفاء عمود الملاحظة تلقائياً إذا كانت جميع السجلات بدون ملاحظات لتكبير مساحة الأعمدة ووضوح الخط
         bool hasNotes = rows.Any(r => !string.IsNullOrWhiteSpace(r.EditReason));

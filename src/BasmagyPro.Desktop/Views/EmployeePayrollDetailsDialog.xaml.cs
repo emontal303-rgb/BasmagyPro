@@ -259,16 +259,9 @@ public partial class EmployeePayrollDetailsDialog : Window
         var summaryBgBrush = PrintDocumentHelper.SummaryBgBrush;
         double safeWidth = Math.Max(220, contentWidth - 4.0);
 
-        // 1. ترويسة الشركة والبيان المختصر بالمنتصف
+        // 1. ترويسة الشركة والبيان المختصر بالمنتصف مع الشعار على الجانب الأيمن
         var subtitle = $"بيان تفاصيل الراتب عن الفترة:   {PrintDocumentHelper.FormatArabicPeriodRange(_fromDate, _toDate)}";
-        var grayLogo = PrintDocumentHelper.LoadGrayscaleLogo(_logoPath);
-        if (grayLogo != null)
-        {
-            var logoPara = new Paragraph { TextAlignment = PrintDocumentHelper.CenterAlign, Margin = new Thickness(0, 0, 0, 4) };
-            logoPara.Inlines.Add(new InlineUIContainer(new Image { Source = grayLogo, Height = 46, Stretch = Stretch.Uniform }));
-            targetBlocks.Add(logoPara);
-        }
-        targetBlocks.Add(PrintDocumentHelper.CreateCenteredReportHeader(_companyName, subtitle));
+        targetBlocks.Add(PrintDocumentHelper.CreateCenteredReportHeader(_companyName, subtitle, _logoPath, contentWidth));
 
         // 2. بطاقة بيانات الموظف (تبدأ من اليمين بسمترية كاملة مع الجداول)
         var dept = string.IsNullOrWhiteSpace(_summary.Department) ? "غير محدد" : _summary.Department;

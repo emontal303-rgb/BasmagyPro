@@ -797,10 +797,11 @@ public class PayrollViewModel : ViewModelBase, IDisposable
         using var db = _dbFactory.CreateDbContext();
         var settings = db.CompanySettings.AsNoTracking().FirstOrDefault();
         var companyName = settings?.CompanyName ?? "شركتي";
+        var logoPath = settings?.LogoPath;
         var b = SelectedArchiveBatch.Batch;
 
         PrintPreviewDialog.ShowPreview(
-            contentWidth => BuildPayrollPrintDocument(companyName, contentWidth, ArchiveRows, b.PeriodTitle, b.FromDate, b.ToDate, b.TotalOvertime, b.TotalDeductions, b.TotalNetPayroll),
+            contentWidth => BuildPayrollPrintDocument(companyName, logoPath, contentWidth, ArchiveRows, b.PeriodTitle, b.FromDate, b.ToDate, b.TotalOvertime, b.TotalDeductions, b.TotalNetPayroll),
             $"أرشيف الرواتب - {b.PeriodTitle}",
             defaultLandscape: true);
     }
@@ -908,11 +909,12 @@ public class PayrollViewModel : ViewModelBase, IDisposable
         using var db = _dbFactory.CreateDbContext();
         var settings = db.CompanySettings.AsNoTracking().FirstOrDefault();
         var companyName = settings?.CompanyName ?? "شركتي";
+        var logoPath = settings?.LogoPath;
 
         var from = DateOnly.FromDateTime(FromDate);
         var to = DateOnly.FromDateTime(ToDate);
         PrintPreviewDialog.ShowPreview(
-            contentWidth => BuildPayrollPrintDocument(companyName, contentWidth, PayrollRows, PeriodTitle, from, to, TotalOvertime, TotalDeductions, TotalNetPayroll),
+            contentWidth => BuildPayrollPrintDocument(companyName, logoPath, contentWidth, PayrollRows, PeriodTitle, from, to, TotalOvertime, TotalDeductions, TotalNetPayroll),
             $"كشف الرواتب - {PeriodTitle}",
             defaultLandscape: true);
         _setStatus($"تم فتح معاينة طباعة كشف الرواتب ({PayrollRows.Count} موظف).");
@@ -1018,6 +1020,7 @@ public class PayrollViewModel : ViewModelBase, IDisposable
 
     private static FlowDocument BuildPayrollPrintDocument(
         string companyName,
+        string? logoPath,
         double contentWidth,
         IReadOnlyCollection<PayrollSummaryDto> rows,
         string periodTitle,
@@ -1034,9 +1037,9 @@ public class PayrollViewModel : ViewModelBase, IDisposable
 
         var doc = PrintDocumentHelper.CreateBaseDocument(13.5);
 
-        // ترويسة مركزية مختصرة باسم الشركة وفترة الكشف مع أسماء الأيام
+        // ترويسة مركزية مختصرة باسم الشركة وفترة الكشف مع أسماء الأيام والشعار على الجانب الأيمن
         var subtitle = $"كشف الرواتب عن الفترة:   {PrintDocumentHelper.FormatArabicPeriodRange(from, to)}";
-        doc.Blocks.Add(PrintDocumentHelper.CreateCenteredReportHeader(companyName, subtitle));
+        doc.Blocks.Add(PrintDocumentHelper.CreateCenteredReportHeader(companyName, subtitle, logoPath, contentWidth));
 
         // إخفاء الأعمدة الثانوية الصفرية بالكامل تلقائياً لإعطاء مساحة أكبر وخط أوضح للأعمدة الفعّالة
         bool hasAbsent = rows.Any(r => r.AbsentDays > 0);

@@ -109,10 +109,71 @@ public static class PrintDocumentHelper
         => $"{FormatArabicDateWithDay(from)}   إلى   {FormatArabicDateWithDay(to)}";
 
     /// <summary>
-    /// إنشاء ترويسة مركزية أنيقة (اسم الشركة بالمنتصف + البيان المختصر أسفله بالمنتصف).
+    /// إنشاء ترويسة مركزية أنيقة (اسم الشركة والبيان بالمنتصف، مع الشعار مكبراً على الجانب الأيمن دون إزاحة رأسية أو تراكب).
     /// </summary>
-    public static Paragraph CreateCenteredReportHeader(string companyName, string subtitleLine)
+    public static Block CreateCenteredReportHeader(string companyName, string subtitleLine, string? logoPath = null, double contentWidth = 0)
     {
+        var grayLogo = LoadGrayscaleLogo(logoPath);
+        if (grayLogo != null && contentWidth > 0)
+        {
+            double safeWidth = Math.Max(220, contentWidth - 4.0);
+            double logoColWidth = 84.0;
+            double centerColWidth = Math.Max(180, safeWidth - (logoColWidth * 2));
+
+            var headerTable = new Table
+            {
+                CellSpacing = 0,
+                Margin = new Thickness(0, 0, 0, 12),
+                BorderBrush = BlackBrush,
+                BorderThickness = new Thickness(0, 0, 0, 2)
+            };
+            headerTable.Columns.Add(new TableColumn { Width = new GridLength(logoColWidth) });
+            headerTable.Columns.Add(new TableColumn { Width = new GridLength(centerColWidth) });
+            headerTable.Columns.Add(new TableColumn { Width = new GridLength(logoColWidth) });
+
+            var rg = new TableRowGroup();
+            var row = new TableRow();
+
+            var logoImg = new Image
+            {
+                Source = grayLogo,
+                Width = 64,
+                Height = 64,
+                Stretch = Stretch.Uniform
+            };
+            var logoPara = new Paragraph(new InlineUIContainer(logoImg))
+            {
+                Margin = new Thickness(0),
+                TextAlignment = RtlRightAlign
+            };
+            row.Cells.Add(new TableCell(logoPara) { Padding = new Thickness(0, 0, 0, 6) });
+
+            var centerPara = new Paragraph
+            {
+                TextAlignment = CenterAlign,
+                Margin = new Thickness(0)
+            };
+            centerPara.Inlines.Add(new Run(companyName + "\n")
+            {
+                FontSize = 22,
+                FontWeight = FontWeights.Bold,
+                Foreground = BlackBrush
+            });
+            centerPara.Inlines.Add(new Run(subtitleLine)
+            {
+                FontSize = 14,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = BlackBrush
+            });
+            row.Cells.Add(new TableCell(centerPara) { Padding = new Thickness(4, 2, 4, 8) });
+
+            row.Cells.Add(new TableCell(new Paragraph { Margin = new Thickness(0) }) { Padding = new Thickness(0) });
+
+            rg.Rows.Add(row);
+            headerTable.RowGroups.Add(rg);
+            return headerTable;
+        }
+
         var headerPara = new Paragraph
         {
             TextAlignment = CenterAlign,
