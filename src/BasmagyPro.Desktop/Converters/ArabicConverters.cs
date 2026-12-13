@@ -21,6 +21,8 @@ public class ArabicEnumConverter : IValueConverter
             SlabPenaltyUnit.Minutes => "دقيقة",
             SlabPenaltyUnit.Hours => "ساعة",
             SlabPenaltyUnit.Days => "يوم",
+            OvertimeUnit.Hours => "ساعة",
+            OvertimeUnit.Minutes => "دقيقة",
             AttendanceStatus.Present => "حضور",
             AttendanceStatus.Absent => "غياب",
             AttendanceStatus.MissingPunch => "نقص بصمة",

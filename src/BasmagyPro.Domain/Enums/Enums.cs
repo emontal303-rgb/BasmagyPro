@@ -26,6 +26,12 @@ public enum SlabPenaltyUnit
     Days = 3
 }
 
+public enum OvertimeUnit
+{
+    Hours = 1,
+    Minutes = 2
+}
+
 public enum AttendanceStatus
 {
     Present = 1,

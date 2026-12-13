@@ -159,7 +159,7 @@
                                 <DataGridTextColumn Header="اسم السياسة" Binding="{Binding Name}" Width="1.7*"/>
                                 <DataGridTextColumn Header="الدورة" Binding="{Binding SalaryPeriod, Converter={StaticResource ArabicEnumConverter}}" Width="0.7*"/>
                                 <DataGridTextColumn Header="وضع التأخير" Binding="{Binding LateDeductionMode, Converter={StaticResource ArabicEnumConverter}}" Width="1.1*"/>
-                                <DataGridTextColumn Header="معامل الإضافي" Binding="{Binding OvertimeMultiplier}" Width="0.8*"/>
+                                <DataGridTextColumn Header="الإضافي" Binding="{Binding OvertimeDisplay}" Width="0.95*"/>
                             </DataGrid.Columns>
                         </DataGrid>
 
@@ -294,51 +294,122 @@
                                     </StackPanel>
                                 </Grid>
 
+                                <!-- قسم فرعي: الإضافي -->
+                                <Border Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="9,7" Margin="0,0,0,6">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                            <TextBlock Text="&#xE823;" FontFamily="Segoe MDL2 Assets" FontSize="11.5" Foreground="{StaticResource AccentBlue}" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                            <TextBlock Text="الإضافي" FontSize="12" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}" VerticalAlignment="Center"/>
+                                            <TextBlock Text="• يُحتسب الدقيقة بدقيقة تلقائياً (1:1)" FontSize="10.5" Foreground="{StaticResource TextMuted}" VerticalAlignment="Center" Margin="6,0,0,0">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsOvertimeMultiplierEnabled}" Value="False">
+                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </StackPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="0.9*"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Margin="0,0,6,0"
+                                                        ToolTip="اختر وحدة احتساب الإضافي: «ساعة» لتحديد معامل الساعة (مثل 1 أو 1.5 أو 0.5)، أو «دقيقة» لاحتساب الوقت الإضافي الدقيقة بدقيقة تلقائياً.">
+                                                <TextBlock Text="وحدة الإضافي" Style="{StaticResource FieldLabelStyle}" Margin="0,0,0,3"/>
+                                                <ComboBox ItemsSource="{Binding OvertimeUnits}" SelectedItem="{Binding OvertimeUnit}" Style="{StaticResource InputComboStyle}">
+                                                    <ComboBox.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <TextBlock Text="{Binding Converter={StaticResource ArabicEnumConverter}}"/>
+                                                        </DataTemplate>
+                                                    </ComboBox.ItemTemplate>
+                                                </ComboBox>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" Margin="0,0,6,0"
+                                                        IsEnabled="{Binding IsOvertimeMultiplierEnabled}"
+                                                        ToolTip="معامل ضرب الساعة الإضافية (مثال: 1 = الساعة بساعة، 1.5 = الساعة بساعة ونصف، 0.5 = الساعة بنصف ساعة). يتعطل تلقائياً عند اختيار «دقيقة» ليُحتسب الإضافي الدقيقة بدقيقة.">
+                                                <StackPanel.Style>
+                                                    <Style TargetType="StackPanel">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsOvertimeMultiplierEnabled}" Value="False">
+                                                                <Setter Property="Opacity" Value="0.45"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </StackPanel.Style>
+                                                <TextBlock Text="معامل الإضافي" Style="{StaticResource FieldLabelStyle}" Margin="0,0,0,3"/>
+                                                <TextBox Text="{Binding OvertimeMultiplier}" Style="{StaticResource InputBoxStyle}"/>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2"
+                                                        ToolTip="الحد الأدنى للدقائق بعد نهاية الوردية لاحتساب الإضافي (الافتراضي: 30 دقيقة).">
+                                                <TextBlock Text="بداية الإضافي (د)" Style="{StaticResource FieldLabelStyle}" Margin="0,0,0,3"/>
+                                                <TextBox Text="{Binding OvertimeMinThresholdMinutes}" Style="{StaticResource InputBoxStyle}"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- قسمان فرعيان مدمجان: خصم الغياب ونقص البصمة -->
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" Margin="0,0,6,0" ToolTip="معامل ضرب أجر وقت العمل الإضافي بعد انتهاء الوردية (الافتراضي: 1.5).">
-                                        <TextBlock Text="معامل الإضافي" Style="{StaticResource FieldLabelStyle}" Margin="0,0,0,4"/>
-                                        <TextBox Text="{Binding OvertimeMultiplier}" Style="{StaticResource InputBoxStyle}"/>
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="1" Margin="0,0,6,0" ToolTip="الحد الأدنى للدقائق بعد نهاية الوردية لاحتساب الإضافي (الافتراضي: 30 دقيقة).">
-                                        <TextBlock Text="بداية الإضافي (د)" Style="{StaticResource FieldLabelStyle}" Margin="0,0,0,4"/>
-                                        <TextBox Text="{Binding OvertimeMinThresholdMinutes}" Style="{StaticResource InputBoxStyle}"/>
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="2" Margin="0,0,6,0"
-                                                IsEnabled="{Binding IsFixedDeductionMethod}"
-                                                ToolTip="عدد أيام الخصم مقابل كل يوم غياب بدون عذر (الافتراضي: 1).">
-                                        <StackPanel.Style>
-                                            <Style TargetType="StackPanel">
+
+                                    <!-- قسم فرعي: خصم الغياب -->
+                                    <Border Grid.Column="0" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="9,7" Margin="0,0,4,0"
+                                            IsEnabled="{Binding IsFixedDeductionMethod}"
+                                            ToolTip="عدد أيام الخصم مقابل كل يوم غياب بدون عذر (الافتراضي: 1).">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
                                                 <Style.Triggers>
                                                     <DataTrigger Binding="{Binding IsFixedDeductionMethod}" Value="False">
                                                         <Setter Property="Opacity" Value="0.45"/>
                                                     </DataTrigger>
                                                 </Style.Triggers>
                                             </Style>
-                                        </StackPanel.Style>
-                                        <TextBlock Text="خصم الغياب (يوم)" Style="{StaticResource FieldLabelStyle}" Margin="0,0,0,4"/>
-                                        <TextBox Text="{Binding AbsentPenaltyDays}" Style="{StaticResource InputBoxStyle}"/>
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="3"
-                                                IsEnabled="{Binding IsFixedDeductionMethod}"
-                                                ToolTip="مقدار الخصم بالأيام لنقص البصمة (الافتراضي: 0.5).">
-                                        <StackPanel.Style>
-                                            <Style TargetType="StackPanel">
+                                        </Border.Style>
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
+                                                <TextBlock Text="&#xE7BA;" FontFamily="Segoe MDL2 Assets" FontSize="11.5" Foreground="#DC2626" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                                <TextBlock Text="خصم الغياب" FontSize="12" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                            <DockPanel>
+                                                <TextBlock Text="أيام الخصم:" Style="{StaticResource FieldLabelStyle}" VerticalAlignment="Center" Margin="0,0,6,0" DockPanel.Dock="Left"/>
+                                                <TextBox Text="{Binding AbsentPenaltyDays}" Style="{StaticResource InputBoxStyle}" HorizontalContentAlignment="Center"/>
+                                            </DockPanel>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- قسم فرعي: نقص البصمة -->
+                                    <Border Grid.Column="1" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="8" Padding="9,7" Margin="4,0,0,0"
+                                            IsEnabled="{Binding IsFixedDeductionMethod}"
+                                            ToolTip="مقدار الخصم بالأيام لنقص البصمة (الافتراضي: 0.5).">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
                                                 <Style.Triggers>
                                                     <DataTrigger Binding="{Binding IsFixedDeductionMethod}" Value="False">
                                                         <Setter Property="Opacity" Value="0.45"/>
                                                     </DataTrigger>
                                                 </Style.Triggers>
                                             </Style>
-                                        </StackPanel.Style>
-                                        <TextBlock Text="نقص البصمة (يوم)" Style="{StaticResource FieldLabelStyle}" Margin="0,0,0,4"/>
-                                        <TextBox Text="{Binding MissingPunchPenaltyDays}" Style="{StaticResource InputBoxStyle}"/>
-                                    </StackPanel>
+                                        </Border.Style>
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
+                                                <TextBlock Text="&#xE928;" FontFamily="Segoe MDL2 Assets" FontSize="11.5" Foreground="#EA580C" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                                <TextBlock Text="نقص البصمة" FontSize="12" FontWeight="Bold" Foreground="{StaticResource PrimaryNavy}" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                            <DockPanel>
+                                                <TextBlock Text="أيام الخصم:" Style="{StaticResource FieldLabelStyle}" VerticalAlignment="Center" Margin="0,0,6,0" DockPanel.Dock="Left"/>
+                                                <TextBox Text="{Binding MissingPunchPenaltyDays}" Style="{StaticResource InputBoxStyle}" HorizontalContentAlignment="Center"/>
+                                            </DockPanel>
+                                        </StackPanel>
+                                    </Border>
                                 </Grid>
                             </StackPanel>
                         </Border>

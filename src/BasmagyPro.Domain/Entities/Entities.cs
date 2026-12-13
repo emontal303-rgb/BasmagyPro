@@ -26,6 +26,7 @@ public class PayrollPolicy
     public int WorkingDaysPerPeriod { get; set; } = 26; // 6 للأسبوعي، 26 للشهري
     public DeductionMode LateDeductionMode { get; set; } = DeductionMode.PerActualMinute;
     public DeductionMode EarlyLeaveDeductionMode { get; set; } = DeductionMode.PerActualMinute;
+    public OvertimeUnit OvertimeUnit { get; set; } = OvertimeUnit.Hours;
     public double OvertimeMultiplier { get; set; } = 1.5;
     public int OvertimeMinThresholdMinutes { get; set; } = 30;
     public double MissingPunchPenaltyDays { get; set; } = 0.5;
@@ -37,6 +38,13 @@ public class PayrollPolicy
     public double Slab2PenaltyDays { get; set; } = 0.5;
     public string? LateSlabsJson { get; set; }
     public string? EarlyLeaveSlabsJson { get; set; }
+
+    public decimal GetEffectiveOvertimeMultiplier()
+        => OvertimeUnit == OvertimeUnit.Minutes ? 1m : (decimal)Math.Max(0.0, OvertimeMultiplier);
+
+    public string OvertimeDisplay => OvertimeUnit == OvertimeUnit.Minutes
+        ? "بالدقيقة (1:1)"
+        : $"{OvertimeMultiplier:0.##} س";
 
     public List<LateSlabRule> GetEffectiveSlabs()
     {

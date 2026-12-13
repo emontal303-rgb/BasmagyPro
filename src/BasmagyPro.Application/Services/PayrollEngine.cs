@@ -31,7 +31,7 @@ public class PayrollEngine
         int totalEarlyLeaveMins = list.Sum(a => Math.Max(0, a.EarlyLeaveMinutes));
         int totalOvertimeMins = list.Sum(a => Math.Max(0, a.OvertimeMinutes));
 
-        decimal overtimeMultiplier = (decimal)Math.Max(0.0, policy.OvertimeMultiplier);
+        decimal overtimeMultiplier = policy.GetEffectiveOvertimeMultiplier();
         decimal absentPenaltyDays = (decimal)Math.Max(0.0, policy.AbsentPenaltyDays);
         decimal missingPunchPenaltyDays = (decimal)Math.Max(0.0, policy.MissingPunchPenaltyDays);
 

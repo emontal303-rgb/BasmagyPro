@@ -634,4 +634,86 @@ public class BasmagyProTests
         Assert.Equal(10m, summary.TotalDeductions); // خصم ساعة واحدة (10 جنيه) عن يوم 8 فقط
         Assert.Equal(2590m, summary.NetSalary);
     }
+
+    [Fact]
+    public void PayrollEngine_OvertimeUnitHours_ShouldApplyMultiplierAccurately()
+    {
+        var engine = new PayrollEngine();
+        var shift = new Shift { RequiredDailyHours = 10.0 };
+        var emp = new Employee { Id = 20, DeviceUserId = 20, BaseSalary = 2600m }; // daily=100, hourly=10
+        var records = new[]
+        {
+            new DailyAttendance { EmployeeId = 20, Status = AttendanceStatus.Present, OvertimeMinutes = 120 } // 2 hours
+        };
+
+        // 1 ساعة = الساعة بساعة -> 2 * 10 * 1.0 = 20
+        var policy1x = new PayrollPolicy
+        {
+            WorkingDaysPerPeriod = 26,
+            CalculationMethod = SalaryCalculationMethod.FixedWithDeductions,
+            OvertimeUnit = OvertimeUnit.Hours,
+            OvertimeMultiplier = 1.0
+        };
+        Assert.Equal(20m, engine.CalculatePayroll(emp, shift, policy1x, records).OvertimeAmount);
+
+        // 1.5 ساعة = الساعة بساعة ونصف -> 2 * 10 * 1.5 = 30
+        var policy15x = new PayrollPolicy
+        {
+            WorkingDaysPerPeriod = 26,
+            CalculationMethod = SalaryCalculationMethod.FixedWithDeductions,
+            OvertimeUnit = OvertimeUnit.Hours,
+            OvertimeMultiplier = 1.5
+        };
+        Assert.Equal(30m, engine.CalculatePayroll(emp, shift, policy15x, records).OvertimeAmount);
+
+        // 0.5 ساعة = الساعة بنصف ساعة -> 2 * 10 * 0.5 = 10
+        var policyHalf = new PayrollPolicy
+        {
+            WorkingDaysPerPeriod = 26,
+            CalculationMethod = SalaryCalculationMethod.FixedWithDeductions,
+            OvertimeUnit = OvertimeUnit.Hours,
+            OvertimeMultiplier = 0.5
+        };
+        Assert.Equal(10m, engine.CalculatePayroll(emp, shift, policyHalf, records).OvertimeAmount);
+    }
+
+    [Fact]
+    public void PayrollEngine_OvertimeUnitMinutes_ShouldCalculateMinuteForMinuteAutomatically()
+    {
+        var engine = new PayrollEngine();
+        var shift = new Shift { RequiredDailyHours = 10.0 };
+        var emp = new Employee { Id = 21, DeviceUserId = 21, BaseSalary = 2600m }; // daily=100, hourly=10, minute=10/60
+
+        // FixedWithDeductions: حتى لو كان OvertimeMultiplier مخزناً بقيمة 2.0، اختيار دقيقة يفرض 1:1 تلقائياً
+        var policyFixed = new PayrollPolicy
+        {
+            WorkingDaysPerPeriod = 26,
+            CalculationMethod = SalaryCalculationMethod.FixedWithDeductions,
+            OvertimeUnit = OvertimeUnit.Minutes,
+            OvertimeMultiplier = 2.0
+        };
+        var recordsFixed = new[]
+        {
+            new DailyAttendance { EmployeeId = 21, Status = AttendanceStatus.Present, OvertimeMinutes = 120 } // 120m * (10/60) * 1 = 20
+        };
+        var fixedSummary = engine.CalculatePayroll(emp, shift, policyFixed, recordsFixed);
+        Assert.Equal(20m, fixedSummary.OvertimeAmount);
+        Assert.Equal(2620m, fixedSummary.NetSalary);
+
+        // ActualWorkedMinutes: الدقائق الإضافية مشمولة بالفعل بنسبة 1:1 داخل WorkedMinutes فلا يُضاف فرق معامل
+        var policyActual = new PayrollPolicy
+        {
+            WorkingDaysPerPeriod = 26,
+            CalculationMethod = SalaryCalculationMethod.ActualWorkedMinutes,
+            OvertimeUnit = OvertimeUnit.Minutes,
+            OvertimeMultiplier = 2.0
+        };
+        var recordsActual = new[]
+        {
+            new DailyAttendance { EmployeeId = 21, Status = AttendanceStatus.Present, WorkedMinutes = 720, OvertimeMinutes = 120 } // 12h * 10 = 120
+        };
+        var actualSummary = engine.CalculatePayroll(emp, shift, policyActual, recordsActual);
+        Assert.Equal(0m, actualSummary.OvertimeAmount);
+        Assert.Equal(120m, actualSummary.NetSalary);
+    }
 }

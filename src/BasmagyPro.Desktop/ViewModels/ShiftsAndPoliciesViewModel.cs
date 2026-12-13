@@ -69,6 +69,7 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase, IDisposable
     public Array CalculationMethods => Enum.GetValues(typeof(SalaryCalculationMethod));
     public Array DeductionModes => Enum.GetValues(typeof(DeductionMode));
     public Array PenaltyUnits => Enum.GetValues(typeof(SlabPenaltyUnit));
+    public Array OvertimeUnits => Enum.GetValues(typeof(OvertimeUnit));
 
     public bool IsAdmin => _auth.IsAdmin;
 
@@ -204,6 +205,19 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase, IDisposable
     public bool IsFixedDeductionMethod => PolicyCalculationMethod == SalaryCalculationMethod.FixedWithDeductions;
     public bool IsSlabsSectionActive => IsFixedDeductionMethod && LateDeductionMode == DeductionMode.BySlabs;
     public bool IsEarlyLeaveSlabsActive => IsFixedDeductionMethod && EarlyLeaveDeductionMode == DeductionMode.BySlabs;
+
+    private OvertimeUnit _overtimeUnit = OvertimeUnit.Hours;
+    public OvertimeUnit OvertimeUnit
+    {
+        get => _overtimeUnit;
+        set
+        {
+            if (SetProperty(ref _overtimeUnit, value))
+                OnPropertyChanged(nameof(IsOvertimeMultiplierEnabled));
+        }
+    }
+
+    public bool IsOvertimeMultiplierEnabled => OvertimeUnit == OvertimeUnit.Hours;
 
     private double _overtimeMultiplier = 1.5;
     public double OvertimeMultiplier { get => _overtimeMultiplier; set => SetProperty(ref _overtimeMultiplier, value); }
@@ -422,6 +436,8 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(IsFixedDeductionMethod));
         OnPropertyChanged(nameof(IsSlabsSectionActive));
         OnPropertyChanged(nameof(IsEarlyLeaveSlabsActive));
+        OvertimeUnit = p.OvertimeUnit;
+        OnPropertyChanged(nameof(IsOvertimeMultiplierEnabled));
         OvertimeMultiplier = p.OvertimeMultiplier;
         OvertimeMinThresholdMinutes = p.OvertimeMinThresholdMinutes;
         MissingPunchPenaltyDays = p.MissingPunchPenaltyDays;
@@ -451,6 +467,8 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(IsFixedDeductionMethod));
         OnPropertyChanged(nameof(IsSlabsSectionActive));
         OnPropertyChanged(nameof(IsEarlyLeaveSlabsActive));
+        OvertimeUnit = OvertimeUnit.Hours;
+        OnPropertyChanged(nameof(IsOvertimeMultiplierEnabled));
         OvertimeMultiplier = 1.5;
         OvertimeMinThresholdMinutes = 30;
         MissingPunchPenaltyDays = 0.5;
@@ -542,7 +560,7 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase, IDisposable
             AppDialog.ShowWarning("يرجى إدخال اسم السياسة.");
             return;
         }
-        if (OvertimeMultiplier < 0 || OvertimeMinThresholdMinutes < 0 || MissingPunchPenaltyDays < 0 || AbsentPenaltyDays < 0)
+        if ((OvertimeUnit == OvertimeUnit.Hours && OvertimeMultiplier < 0) || OvertimeMinThresholdMinutes < 0 || MissingPunchPenaltyDays < 0 || AbsentPenaltyDays < 0)
         {
             AppDialog.ShowWarning("قيم معامل الإضافي والخصومات والحد الأدنى لا يمكن أن تكون سالبة.", "بيانات غير صالحة");
             return;
@@ -582,6 +600,7 @@ public class ShiftsAndPoliciesViewModel : ViewModelBase, IDisposable
         entity.CalculationMethod = PolicyCalculationMethod;
         entity.LateDeductionMode = LateDeductionMode;
         entity.EarlyLeaveDeductionMode = EarlyLeaveDeductionMode;
+        entity.OvertimeUnit = OvertimeUnit;
         entity.OvertimeMultiplier = Math.Max(0.0, OvertimeMultiplier);
         entity.OvertimeMinThresholdMinutes = Math.Max(0, OvertimeMinThresholdMinutes);
         entity.MissingPunchPenaltyDays = Math.Max(0.0, MissingPunchPenaltyDays);

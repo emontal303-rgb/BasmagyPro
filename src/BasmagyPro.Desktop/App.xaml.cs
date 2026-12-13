@@ -163,6 +163,7 @@ public partial class App : System.Windows.Application
         TryAddColumn(db, "PayrollPolicies", "LateSlabsJson", "TEXT NULL");
         TryAddColumn(db, "PayrollPolicies", "EarlyLeaveDeductionMode", "INTEGER NOT NULL DEFAULT 1");
         TryAddColumn(db, "PayrollPolicies", "EarlyLeaveSlabsJson", "TEXT NULL");
+        TryAddColumn(db, "PayrollPolicies", "OvertimeUnit", "INTEGER NOT NULL DEFAULT 1");
         TryAddColumn(db, "Employees", "SalaryPeriod", "INTEGER NOT NULL DEFAULT 2");
         TryAddColumn(db, "Employees", "CalculationMethod", "INTEGER NOT NULL DEFAULT 1");
         TryAddColumn(db, "Employees", "WorkingDaysPerPeriod", "INTEGER NOT NULL DEFAULT 26");
